@@ -50,7 +50,10 @@ video{width:100%;height:100%;display:block;background:#000}
 #bar{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px 12px;color:var(--ink)}
 #stagewrap{flex:1;min-height:0;display:flex;flex-direction:column}
 #stagewrap:fullscreen #bar{position:absolute;left:0;right:0;bottom:0;transition:opacity .2s;background:#151c20e6}
-#stagewrap:fullscreen.idle #bar{opacity:0}
+#stagewrap:fullscreen.idle #bar{opacity:0;pointer-events:none}
+/* 控制列浮在畫面上時，字幕讓到它上方 */
+#stagewrap:fullscreen #subs{transition:bottom .2s}
+#stagewrap:fullscreen:not(.idle) #subs{bottom:calc(var(--barh,90px) + 2cqh)}
 #stagewrap:fullscreen.idle{cursor:none}
 #seek{width:100%;accent-color:var(--beam);margin:0 0 8px;display:block;height:18px}
 .row{display:flex;gap:10px;align-items:center}

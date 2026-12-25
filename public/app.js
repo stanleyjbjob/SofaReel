@@ -870,10 +870,20 @@ document.addEventListener('fullscreenchange', () => {
   const on = !!document.fullscreenElement;
   tipOn($('full'), on ? '離開全螢幕（F）' : '全螢幕（F）');
   setIcon($('full'), on ? 'exit' : 'full');
+  hideTip(); wakeBar();
 });
 v.ondblclick = () => $('full').click();
 let idle = 0;
-$('stagewrap').onmousemove = () => { $('stagewrap').classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => $('stagewrap').classList.add('idle'), 2500); };
+// 顯示控制列，2.5 秒沒有動作就隱藏（只在全螢幕時有作用）
+function wakeBar() {
+  $('stagewrap').classList.remove('idle');
+  clearTimeout(idle);
+  idle = setTimeout(() => { $('stagewrap').classList.add('idle'); if (document.fullscreenElement) hideTip(); }, 2500);
+}
+// 版面變動時瀏覽器會補送沒有位移的 mousemove，不算使用者的動作
+$('stagewrap').onmousemove = (e) => { if (e.movementX || e.movementY) wakeBar(); };
+addEventListener('keydown', () => { if (document.fullscreenElement) wakeBar(); }, true);
+new ResizeObserver(() => document.documentElement.style.setProperty('--barh', $('bar').offsetHeight + 'px')).observe($('bar'));
 document.onkeydown = (e) => {
   if (document.querySelector('dialog[open]') || (e.target.type !== 'range' && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
