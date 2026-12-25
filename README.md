@@ -12,6 +12,8 @@
 
 - **投影到電視**：支援 Google Cast 裝置；關掉視窗，電視也會繼續播
 - **字幕**：SRT、VTT、ASS／SSA 與 MKV 內嵌文字字幕，自動判斷 UTF-8、Big5、GB18030、EUC-KR、Shift_JIS
+- **下載字幕**：從 OpenSubtitles 搜尋，或在沒有字幕時自動下載
+- **封面與介紹**：依檔名自動比對 TMDB，顯示封面、簡介，投影時也會送到電視
 - **雙字幕**：同時顯示兩份字幕，各自微調時間
 - **什麼格式都能播**：相容的直接播，MKV 換容器不損畫質，其他即時轉碼並可任意跳轉（自動使用 NVIDIA、Intel、AMD 顯示卡）
 - **收藏資料夾**：把常用的影片資料夾加上星號，一鍵開啟
@@ -29,7 +31,16 @@
 
 從左邊選影片（或在檔案總管對影片按右鍵 →「用沙發放映室播放」），確認字幕後按右下角的投影圖示。看過的影片會列在「歷史紀錄」，可以從上次的位置繼續，也可以刪除。關掉視窗程式就會結束；投影中則會留在右下角，直到你結束它。
 
-快速鍵：空白鍵播放／暫停、`←` `→` 跳 10 秒、`G`／`H` 主字幕提前／延後 0.1 秒、`F` 全螢幕。
+快速鍵：空白鍵播放／暫停、`←` `→` 跳 10 秒、`G`／`H` 主字幕提前／延後 0.1 秒、`F` 全螢幕、`M` 靜音。
+
+### 下載字幕與影片資料
+
+這兩項使用外部服務，需要自己申請免費的 API key，填到左下角的「設定」：
+
+- 字幕：[OpenSubtitles.com](https://www.opensubtitles.com/en/consumers)，免費下載有每日上限
+- 封面與介紹：[TMDB](https://www.themoviedb.org/settings/api)
+
+沒有設定也能使用其他所有功能。
 
 ### 已知限制
 
@@ -40,7 +51,8 @@
 ## 隱私與安全
 
 - 影片只在你的區域網路內傳送，不會上傳到任何地方，也沒有使用統計。
-- 對外連線只有兩種：載入 Google 的投影元件，以及向 GitHub 檢查更新（可在「使用說明」關閉）。
+- 對外連線：載入 Google 的投影元件、向 GitHub 檢查更新（可關閉）。只有在你填入 API key 後，才會連到 OpenSubtitles（傳送片名與檔案雜湊）和 TMDB（傳送片名）。
+- API key 只存在你的電腦（`%LOCALAPPDATA%\SofaReel\settings.json`，未加密）。
 - 選片介面只接受本機連線；區網裝置只能用隨機網址讀取目前投影的影片與字幕。
 
 ## 開發
@@ -57,6 +69,10 @@ npm test
 | `server.js` | HTTP 伺服器、轉檔、供片給電視 |
 | `subs.js` | 字幕編碼判斷、解析、合併 |
 | `updater.js` | 更新檢查與下載 |
+| `library.js` | 設定、字幕下載與影片資料的整合 |
+| `opensubs.js`、`tmdb.js` | OpenSubtitles 與 TMDB |
+| `naming.js` | 從檔名判斷片名、年份、季集 |
+| `net.js`、`jsonfile.js` | 對外連線、設定檔 |
 | `public/` | 播放器介面 |
 | `installer/` | 右下角圖示程式（C）、NSIS 安裝腳本、建置腳本 |
 
@@ -70,5 +86,7 @@ npm test
 ## 授權
 
 本專案採 [MIT 授權](LICENSE)。安裝程式另外包含 FFmpeg（GPL v3）、Node.js 與 hls.js，詳見 [installer/licenses/README.txt](installer/licenses/README.txt)。
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Chromecast、Google Cast 與 Google TV 是 Google LLC 的商標；本專案與 Google 無關。

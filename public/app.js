@@ -29,6 +29,82 @@ const slots = [
   { name: '第二字幕', id: '', enc: 'auto', offset: 0, cues: [], burn: false },
 ];
 
+// ---------- 圖示與說明 ----------
+const icon = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const setIcon = (b, n) => { const u = b.querySelector('use'); if (u.getAttribute('href') !== '#i-' + n) u.setAttribute('href', '#i-' + n); };
+// 說明文字同時給滑鼠、鍵盤與螢幕閱讀器用；括號裡的快速鍵不唸出來
+function tipOn(el, text, label = true) {
+  if (el.dataset.tip === text) return;
+  el.dataset.tip = text;
+  if (label) el.setAttribute('aria-label', text.replace(/（[^）]*）$/, ''));
+  if (tipFor === el) showTip(el);
+}
+let tipFor = null, tipTimer = 0;
+function showTip(el) {
+  const t = $('tip');
+  tipFor = el; t.textContent = el.dataset.tip;
+  if (t.matches(':popover-open')) t.hidePopover();
+  t.showPopover(); // 放在最上層，對話框和全螢幕時也看得到
+  const r = el.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight;
+  if (el.matches('.main')) { // 清單的列：放在右側，不要蓋住隔壁的影片
+    t.style.left = Math.min(innerWidth - w - 6, r.right + 42) + 'px'; t.style.top = r.top + r.height / 2 - h / 2 + 'px';
+    return;
+  }
+  t.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px';
+  t.style.top = (r.top - h - 7 > 0 ? r.top - h - 7 : r.bottom + 7) + 'px';
+}
+function hideTip() { clearTimeout(tipTimer); tipFor = null; if ($('tip').matches(':popover-open')) $('tip').hidePopover(); }
+document.addEventListener('pointerover', (e) => {
+  const el = e.target.closest && e.target.closest('[data-tip]');
+  if (el === tipFor) return;
+  hideTip();
+  if (el && el.dataset.tip) tipTimer = setTimeout(() => { if (el.isConnected) showTip(el); }, 400);
+});
+document.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); hideTip(); if (el && el.matches(':focus-visible')) showTip(el); });
+for (const ev of ['focusout', 'pointerdown', 'scroll', 'keydown']) document.addEventListener(ev, (e) => { if (ev !== 'keydown' || e.key === 'Escape') hideTip(); }, true);
+
+function actButton(name, text, onclick, cls = '') {
+  const b = document.createElement('button');
+  b.className = ('act ' + cls).trim(); b.innerHTML = icon(name);
+  tipOn(b, text); b.onclick = onclick;
+  return b;
+}
+// ---------- 選單 ----------
+function openMenu(items, at) {
+  const m = $('menu');
+  m.replaceChildren(...items.filter(Boolean).map(([ic, text, fn]) => {
+    const b = document.createElement('button');
+    b.setAttribute('role', 'menuitem'); b.innerHTML = icon(ic); b.append(text);
+    b.onclick = () => { m.hidePopover(); fn(); };
+    return b;
+  }));
+  hideTip();
+  if (m.matches(':popover-open')) m.hidePopover();
+  m.showPopover();
+  m.style.left = Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, at.x)) + 'px';
+  m.style.top = Math.max(6, Math.min(innerHeight - m.offsetHeight - 6, at.y)) + 'px';
+  m.firstElementChild.focus();
+}
+$('menu').onkeydown = (e) => {
+  const d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (!d) return;
+  e.preventDefault(); e.stopPropagation();
+  const bs = [...$('menu').children]; bs[(bs.indexOf(document.activeElement) + d + bs.length) % bs.length].focus();
+};
+// 「更多」按鈕與右鍵共用同一個選單
+function withMenu(row, b, items) {
+  b.setAttribute('aria-haspopup', 'menu');
+  b.onclick = () => { const r = b.getBoundingClientRect(); openMenu(items(), { x: r.right - 190, y: r.bottom + 4 }); };
+  row.oncontextmenu = (e) => { e.preventDefault(); openMenu(items(), { x: e.clientX, y: e.clientY }); };
+}
+async function copyPath(p) {
+  try { await navigator.clipboard.writeText(p); toast('已複製路徑：\n' + p); } catch { toast('無法複製，路徑是：\n' + p); }
+}
+async function reveal(p) {
+  try { if (!(await api('reveal', { path: p })).opened) await copyPath(p); } // 沒有圖示程式（開發模式）時改為複製
+  catch (e) { toast(`${e.message}：\n${p}\n檔案可能已移動，或磁碟沒有連上。`); }
+}
+
 // ---------- 遮罩訊息 ----------
 function cover(title, detail = '', { progress = null, action = null, cast = false } = {}) {
   const c = $('cover');
@@ -44,13 +120,81 @@ function cover(title, detail = '', { progress = null, action = null, cast = fals
 
 // ---------- 檔案清單 ----------
 let parentDir = null;
-const button = (e, sub) => {
-  const b = document.createElement('button');
-  const n = document.createElement('span'); n.className = 'n'; n.textContent = e.name;
-  const s = document.createElement('small'); s.textContent = sub;
-  b.append(n, s); b.title = e.name;
-  return b;
-};
+// 清單的一列：[縮圖] 文字 [動作…]
+function item({ name, sub, tip, cls = '', onclick, thumb = null, file = null, actions = [], menu = null }) {
+  const row = document.createElement('div'), b = document.createElement('button'), t = document.createElement('span');
+  row.className = ('item ' + cls).trim(); b.className = 'main'; t.className = 'txt';
+  const n = document.createElement('span'); n.className = 'n'; n.textContent = name;
+  const s = document.createElement('small'); s.textContent = sub || ''; s.hidden = !sub;
+  t.append(n, s);
+  if (thumb) b.append(thumb);
+  b.append(t); b.onclick = onclick;
+  if (tip) tipOn(b, tip, false);
+  if (file) { b.dataset.file = file; b.setAttribute('aria-current', !!cur && cur.file === file); }
+  row.append(b, ...actions);
+  if (menu) { const m = actButton('more', '更多', null); m.setAttribute('aria-label', `${name}的更多動作`); row.append(m); withMenu(row, m, menu); }
+  return Object.assign(row, { nameEl: n, subEl: s, textEl: t });
+}
+const fileMenu = (file, extra = []) => [
+  ['reveal', '開啟所在資料夾', () => reveal(file)], ['copy', '複製路徑', () => copyPath(file)],
+  ['edit', '更正影片資料', () => openMeta(file)], ...extra,
+];
+const dirMenu = (p) => [['reveal', '在檔案總管開啟', () => reveal(p)], ['copy', '複製路徑', () => copyPath(p)]];
+
+// ---------- 封面：只處理畫面上看得到的，一次一部 ----------
+const metas = new Map();
+let wanted = [], working = false, watcher = null;
+function posterBox() { const d = document.createElement('span'); d.className = 'thumb'; d.innerHTML = icon('film'); return d; }
+const epText = (m) => (m.type === 'tv' && m.episode != null ? `第 ${m.season} 季第 ${m.episode} 集` : '');
+function showMeta(row, m) {
+  if (m.cover) {
+    const img = document.createElement('img'); img.src = '/cover/' + m.cover; img.alt = ''; img.loading = 'lazy';
+    row.querySelector('.thumb').replaceChildren(img);
+  } else row.querySelector('.thumb').innerHTML = icon('film');
+  const ok = m.state === 'ok';
+  row.nameEl.textContent = ok ? m.title + (epText(m) ? '　' + epText(m) : m.year ? `（${m.year}）` : '') : row.plain.name;
+  row.subEl.textContent = ok ? [row.plain.name, row.plain.sub].filter(Boolean).join('・') : row.plain.sub;
+  if (row.showExtra) row.subEl.textContent = row.plain.sub;
+}
+async function watchMeta(rows) {
+  if (watcher) watcher.disconnect();
+  wanted = [];
+  if (!rows.length) return;
+  watcher = new IntersectionObserver((es) => {
+    for (const e of es) {
+      const r = e.target;
+      if (!e.isIntersecting) wanted = wanted.filter((x) => x !== r);
+      else if (!r.done && !wanted.includes(r)) wanted.push(r);
+    }
+    pump();
+  }, { root: $('list'), rootMargin: '80px' });
+  const mine = watcher;
+  const { items } = await api('metaKnown', { files: rows.map((r) => r.file) }).catch(() => ({ items: [] }));
+  if (mine !== watcher) return;
+  items.forEach((m, i) => { if (m.state) { metas.set(m.file, m); showMeta(rows[i], m); if (m.state === 'ok') rows[i].done = true; } });
+  rows.forEach((r) => mine.observe(r));
+}
+async function pump() {
+  if (working) return;
+  working = true;
+  while (wanted.length) {
+    const r = wanted.shift();
+    r.done = true;
+    try { const m = await api('metaFetch', { file: r.file }); metaChanged(m); } catch { /* 檔案已移走等，維持檔名 */ }
+  }
+  working = false;
+}
+function metaChanged(m) {
+  metas.set(m.file, m);
+  for (const r of $('list').querySelectorAll('.video')) if (r.file === m.file) showMeta(r, m);
+  if (cur && cur.file === m.file) renderInfo();
+}
+function videoItem(file, name, sub, o = {}) {
+  const row = item({ name, sub, tip: file, cls: 'video', thumb: posterBox(), file, onclick: () => openFile(file), menu: () => fileMenu(file, o.extra), actions: o.actions });
+  row.file = file; row.plain = { name, sub }; row.showExtra = !!o.keepSub;
+  return row;
+}
+
 // ---------- 歷史紀錄（只存在這台電腦的瀏覽器裡） ----------
 const history_ = () => store.get('recent', []);
 // 剩不到 5%（最多 3 分鐘，通常是片尾名單）就算看完，下次從頭播
@@ -85,27 +229,24 @@ function renderHistory() {
   const rs = history_(), list = $('list');
   $('histn').textContent = `${rs.length} 部影片`;
   $('histclear').disabled = !rs.length;
-  if (!rs.length) { list.innerHTML = '<div class="empty">還沒有看過影片。看過的會列在這裡，可以從上次的位置繼續。</div>'; return; }
-  list.replaceChildren(...rs.map((r, i) => {
-    const t = store.get('pos.' + r.key, 0), row = document.createElement('div');
-    row.className = 'hist';
-    const b = button({ name: r.name }, [whenText(r.at), watched(t, r.duration) ? '已看完' : `看到 ${fmt(t)}／${fmt(r.duration)}`].filter(Boolean).join('・'));
-    b.className = 'open'; b.title = r.file;
-    const p = document.createElement('div'); p.className = 'resume';
-    const bar = document.createElement('i'); bar.style.width = Math.min(100, t / r.duration * 100) + '%';
-    p.append(bar); b.append(p);
-    b.dataset.file = r.file; b.setAttribute('aria-current', !!cur && cur.file === r.file);
-    b.onclick = () => openFile(r.file);
-    const x = document.createElement('button');
-    x.className = 'del'; x.title = '從歷史紀錄刪除（不會刪除影片檔）'; x.setAttribute('aria-label', `從歷史紀錄刪除 ${r.name}`);
-    x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></svg>';
-    x.onclick = () => {
+  if (!rs.length) { watchMeta([]); list.innerHTML = '<div class="empty">還沒有看過影片。看過的會列在這裡，可以從上次的位置繼續。</div>'; return; }
+  const rows = rs.map((r, i) => {
+    const t = store.get('pos.' + r.key, 0);
+    const del = () => {
       forget([r]); renderHistory();
-      const next = list.querySelectorAll('.del'); (next[Math.min(i, next.length - 1)] || $('tabh')).focus();
+      const next = list.querySelectorAll('.danger'); (next[Math.min(i, next.length - 1)] || $('tabh')).focus();
     };
-    row.append(b, x);
+    const row = videoItem(r.file, r.name, [whenText(r.at), watched(t, r.duration) ? '已看完' : `看到 ${fmt(t)}／${fmt(r.duration)}`].filter(Boolean).join('・'), {
+      keepSub: true, actions: [actButton('trash', '從歷史紀錄刪除（不會刪除影片檔）', del, 'danger')],
+    });
+    row.subEl.className = 'wrap';
+    const p = document.createElement('span'); p.className = 'resume';
+    const bar = document.createElement('i'); bar.style.width = Math.min(100, t / r.duration * 100) + '%';
+    p.append(bar); row.textEl.append(p);
     return row;
-  }));
+  });
+  list.replaceChildren(...rows);
+  watchMeta(rows);
 }
 // 連同觀看位置與字幕選擇一起刪除
 function forget(rs) {
@@ -125,11 +266,10 @@ function toggleFav(p) { store.set('favs', isFav(p) ? favs().filter((f) => f.path
 function starState(b, p) {
   const on = isFav(p);
   b.setAttribute('aria-pressed', on);
-  b.title = on ? '取消收藏' : '收藏這個資料夾';
-  b.setAttribute('aria-label', b.title);
+  tipOn(b, on ? '取消收藏' : '收藏這個資料夾');
 }
 function starButton(b, p, after) {
-  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500l2.600 5.400 5.900.800-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900L3.500 9.700l5.900-.800z"/></svg>';
+  b.innerHTML = icon('star');
   b.classList.add('star');
   starState(b, p);
   b.onclick = () => { toggleFav(p); starState(b, p); if (after) after(); };
@@ -137,20 +277,21 @@ function starButton(b, p, after) {
 }
 function renderFavs() {
   const fs = favs(), list = $('list');
+  watchMeta([]);
   if (!fs.length) { list.innerHTML = '<div class="empty">還沒有收藏。在「資料夾」分頁按星號，就能把常用的影片資料夾放在這裡。</div>'; return; }
   list.replaceChildren(...fs.map((f, i) => {
-    const row = document.createElement('div');
-    row.className = 'hist';
-    const b = button({ name: f.name }, '\u200e' + f.path);
-    b.className = 'open'; b.title = f.path; b.lastChild.className = 'path_';
-    b.onclick = async () => {
-      tab = 'files'; showTabState();
-      if (!(await browse(f.path)) && tab === 'files') showTab('fav'); // 例如外接硬碟沒接上，收藏先留著
-    };
-    row.append(b, starButton(document.createElement('button'), f.path, () => {
-      renderFavs();
-      const next = list.querySelectorAll('.star'); (next[Math.min(i, next.length - 1)] || $('tabstar')).focus();
-    }));
+    const row = item({
+      name: f.name, sub: '\u200e' + f.path, tip: f.path, cls: 'folder', menu: () => dirMenu(f.path),
+      onclick: async () => {
+        tab = 'files'; showTabState();
+        if (!(await browse(f.path)) && tab === 'files') showTab('fav'); // 例如外接硬碟沒接上，收藏先留著
+      },
+      actions: [starButton(document.createElement('button'), f.path, () => {
+        renderFavs();
+        const next = list.querySelectorAll('.star'); (next[Math.min(i, next.length - 1)] || $('tabstar')).focus();
+      })],
+    });
+    row.subEl.className = 'path_';
     return row;
   }));
 }
@@ -165,20 +306,20 @@ async function browse(dir) {
     $('up').disabled = r.parent === null;
     // 路徑用 rtl 讓開頭省略，前面加上 LRM 避免斜線跑位
     $('dir').textContent = '\u200e' + (r.dir || '這台電腦');
-    $('dir').title = r.dir;
+    tipOn($('dir'), r.dir, false);
     const list = $('list');
-    $('home').hidden = !r.dir; $('up').hidden = !r.dir; $('favdir').hidden = !r.dir;
+    $('home').hidden = !r.dir; $('up').hidden = !r.dir; $('favdir').hidden = $('dirmore').hidden = !r.dir;
+    if (r.dir) withMenu($('path'), $('dirmore'), () => dirMenu(r.dir));
+    else $('path').oncontextmenu = null;
     if (r.dir) starButton($('favdir'), r.dir, () => { for (const s of list.querySelectorAll('.star')) starState(s, s.dataset.path); });
-    list.replaceChildren(...r.entries.map((e) => {
-      const b = button(e, e.dir ? '›' : e.size ? (e.size > 1e9 ? (e.size / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(e.size / 1e6)) + ' MB') : '');
-      if (e.dir) b.className = 'dir'; else { b.dataset.file = e.path; b.setAttribute('aria-current', !!cur && cur.file === e.path); }
-      b.onclick = () => (e.dir ? browse(e.path) : openFile(e.path));
-      if (!e.dir) return b;
-      const row = document.createElement('div'); row.className = 'row_';
+    const rows = r.entries.map((e) => {
+      if (!e.dir) return videoItem(e.path, e.name, e.size ? (e.size > 1e9 ? (e.size / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(e.size / 1e6)) + ' MB') : '');
       const s = document.createElement('button'); s.dataset.path = e.path;
-      row.append(b, starButton(s, e.path));
-      return row;
-    }));
+      const ic = document.createElement('span'); ic.innerHTML = icon('folder'); ic.style.cssText = 'color:var(--dim);display:grid';
+      return item({ name: e.name, cls: 'folder', thumb: ic, onclick: () => browse(e.path), actions: [starButton(s, e.path)], menu: () => dirMenu(e.path) });
+    });
+    list.replaceChildren(...rows);
+    watchMeta(rows.filter((x) => x.file));
     if (!r.entries.length) list.innerHTML = '<div class="empty">這個資料夾沒有影片</div>';
     list.scrollTop = 0;
     return true;
@@ -195,6 +336,7 @@ async function openFile(file, adopt) {
   const wasCasting = casting();
   stopLocal();
   cur = null; source = null;
+  $('info').hidden = $('reveal').hidden = true;
   if (!adopt) cover('讀取影片資訊…');
   try {
     const info = await api('open', { file });
@@ -203,7 +345,10 @@ async function openFile(file, adopt) {
     store.set('recent', [{ file, name: info.name, key: info.key, duration: info.duration || 1, at: Date.now() }, ...history_().filter((r) => r.file !== file)].slice(0, 200));
     if (tab === 'history') renderHistory();
     for (const b of $('list').querySelectorAll('[data-file]')) b.setAttribute('aria-current', b.dataset.file === file);
-    $('title').textContent = info.name; $('title').title = info.name;
+    $('title').textContent = info.name; tipOn($('title'), info.path || file, false);
+    $('reveal').hidden = false;
+    renderInfo();
+    api('metaFetch', { file }).then(metaChanged).catch(() => {});
     document.title = info.name + '｜SofaReel 沙發放映室';
     $('seek').max = info.duration || 1;
     $('seek').disabled = $('play').disabled = false;
@@ -220,7 +365,9 @@ async function openFile(file, adopt) {
     if (g !== gen) return;
     if (adopt) { source = adopt.source; showCasting(); return; }
     const pos = store.get('pos.' + info.key, 0);
+    const noSubs = !saved && !info.subs.some((x) => !x.disabled && (x.match || x.id.startsWith('embed:')));
     await start(pos > 10 && !watched(pos, info.duration) ? pos : 0, wasCasting);
+    if (noSubs && !slots[0].id) autoSub(info);
   } catch (e) { if (g === gen) { cover('無法開啟影片', e.message); cur = null; } }
 }
 
@@ -300,7 +447,7 @@ function renderSlot(s) {
   if (s.id) {
     const o = document.createElement('div');
     o.className = 'field';
-    o.innerHTML = '<span>時間微調（秒，負數＝提前）</span><div class="step"><button aria-label="提前 0.1 秒">−</button><input inputmode="decimal" aria-label="時間微調秒數"><button aria-label="延後 0.1 秒">+</button></div>';
+    o.innerHTML = '<span>時間微調（秒，負數＝提前）</span><div class="step"><button data-tip="提前 0.1 秒（G）" aria-label="提前 0.1 秒">−</button><input inputmode="decimal" aria-label="時間微調秒數"><button data-tip="延後 0.1 秒（H）" aria-label="延後 0.1 秒">+</button></div>';
     const [minus, plus] = o.querySelectorAll('button'), inp = o.querySelector('input');
     const show = () => { inp.value = (s.offset > 0 ? '+' : '') + s.offset.toFixed(1); };
     const set = (x) => { s.offset = Math.round(x * 10) / 10; show(); changed(); };
@@ -366,6 +513,192 @@ setInterval(() => {
   const t = casting() || !source ? '' : slots.map((s) => activeText(s, v.currentTime)).filter(Boolean).join('\n');
   if ($('subs').textContent !== t) $('subs').textContent = t;
 }, 40);
+// ---------- 影片資訊 ----------
+function renderInfo() {
+  const box = $('info');
+  if (!cur) { box.hidden = true; return; }
+  const m = metas.get(cur.file) || {}, ok = m.state === 'ok';
+  const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text) x.textContent = text; return x; };
+  const parts = [];
+  if (m.cover) { const img = el('img', 'poster' + (ok && !m.cover.startsWith('t-') ? '' : ' still')); img.src = '/cover/' + m.cover; img.alt = ''; parts.push(img); }
+  else { const d = el('span', 'poster still thumb'); d.innerHTML = icon('film'); d.style.width = '92px'; parts.push(d); }
+  const head = el('div');
+  head.append(el('h2', '', ok ? m.title : cur.name.replace(/\.[^.]+$/, '')));
+  if (ok) {
+    if (m.original && m.original !== m.title) head.append(el('p', 'm', m.original));
+    if (epText(m)) head.append(el('p', 'm', epText(m) + (m.episodeTitle ? '　' + m.episodeTitle : '')));
+  }
+  head.append(el('p', 'm', [ok && m.year, fmt(cur.duration), ...(ok ? m.genres || [] : [])].filter(Boolean).join('・')));
+  const acts = el('div', 'acts');
+  acts.append(actButton('edit', ok ? '更正影片資料' : '搜尋影片資料', () => openMeta(cur.file)), actButton('reveal', '開啟所在資料夾', () => reveal(cur.file)), actButton('copy', '複製路徑', () => copyPath(cur.file)));
+  parts.push(head, acts);
+  if (ok && m.overview) { const p = el('p', 'ov cut', m.overview); p.onclick = () => p.classList.toggle('cut'); parts.push(p); }
+  box.replaceChildren(...parts);
+  box.hidden = false;
+}
+
+// ---------- 對話框共用 ----------
+const say = (id, text, kind = '') => { $(id).textContent = text; $(id).className = 'state ' + kind; };
+function needKey(id, what, dlg) {
+  const b = document.createElement('button'); b.textContent = '前往設定';
+  b.onclick = () => { $(dlg).close(); openSettings(); };
+  say(id, `還沒設定${what}的 API key，免費註冊後就能使用。　`); $(id).append(b);
+}
+for (const [x, d] of [['setx', 'setdlg'], ['subx', 'subdlg'], ['metax', 'metadlg']]) $(x).onclick = () => $(d).close();
+
+// ---------- 設定 ----------
+let conf = null;
+const loadConf = async () => (conf = await api('settings'));
+function showConf() {
+  $('oskey').value = ''; $('oskey').placeholder = conf.osKey ? `已設定（${conf.osKey}），輸入新的可更換` : '貼上 API key';
+  $('tmkey').value = ''; $('tmkey').placeholder = conf.tmdbKey ? `已設定（${conf.tmdbKey}），輸入新的可更換` : '貼上 API key';
+  $('osauto').checked = conf.osAuto; $('tmauto').checked = conf.tmdbAuto; $('thumbs').checked = conf.thumbs;
+  $('oslangs').replaceChildren(...[0, 1, 2].map((i) => {
+    const s = document.createElement('select'); s.setAttribute('aria-label', `第 ${i + 1} 順位語言`);
+    s.append(...(i ? [new Option('（無）', '')] : []), ...Object.entries(conf.langs).map(([k, n]) => new Option(n, k)));
+    s.value = conf.osLangs[i] || '';
+    s.onchange = () => saveConf({ osLangs: [...$('oslangs').children].map((x) => x.value).filter(Boolean) }, 'osstate');
+    return s;
+  }));
+}
+async function saveConf(o, id) {
+  try { conf = await api('setSettings', o); showConf(); return true; } catch (e) { say(id, e.message, 'bad'); return false; }
+}
+async function openSettings() {
+  try { await loadConf(); } catch (e) { return toast(e.message); }
+  showConf(); say('osstate', ''); say('tmstate', '');
+  $('setdlg').showModal();
+}
+$('setb').onclick = openSettings;
+$('osauto').onchange = () => saveConf({ osAuto: $('osauto').checked }, 'osstate');
+$('tmauto').onchange = () => saveConf({ tmdbAuto: $('tmauto').checked }, 'tmstate');
+$('thumbs').onchange = () => saveConf({ thumbs: $('thumbs').checked }, 'tmstate');
+for (const [form, input, state, key, name] of [['osform', 'oskey', 'osstate', 'osKey', 'OpenSubtitles'], ['tmform', 'tmkey', 'tmstate', 'tmdbKey', 'TMDB']]) {
+  $(form).onsubmit = async (e) => {
+    e.preventDefault();
+    const k = $(input).value.trim();
+    if (!k && !conf[key]) return say(state, '請先貼上 API key', 'bad');
+    if (!k && !(await askBox(`移除 ${name} 的 API key？`, '移除後就不能再下載，已經下載的會保留。', '移除'))) return;
+    say(state, '測試中…');
+    if (await saveConf({ [key]: k }, state)) {
+      say(state, k ? '可以使用，已儲存' : '已移除', 'ok');
+      if (key === 'tmdbKey' && k) { showTab(tab); if (cur) api('metaFetch', { file: cur.file }).then(metaChanged).catch(() => {}); }
+    }
+  };
+}
+
+// ---------- 下載字幕 ----------
+async function useSub(r, slot) {
+  if (!cur.subs.some((x) => x.id === r.sub.id)) cur.subs.unshift(r.sub);
+  Object.assign(slot, { id: r.sub.id, enc: 'auto', offset: 0, burn: false });
+  if (slot === slots[1]) $('d1').open = true;
+  slots.forEach(renderSlot);
+  await loadCues(slot);
+  changed();
+}
+async function autoSub(info) {
+  try {
+    const r = await api('subsAuto', { file: info.file });
+    if (!r.found || cur !== info || slots[0].id) return;
+    await useSub(r, slots[0]);
+    toast(`已自動下載${r.lang}字幕${r.exact ? '' : '。如果時間對不上，可以按「搜尋字幕」換一份'}${r.elsewhere ? '\n影片資料夾不能寫入，字幕存在程式的資料夾' : ''}`);
+  } catch (e) { if (cur === info) toast('自動下載字幕失敗：' + e.message); }
+}
+let subGen = 0;
+async function findSubs(query) {
+  const g = ++subGen, file = cur.file;
+  say('substate', '搜尋中…'); $('sublist').replaceChildren();
+  try {
+    const r = await api('subsSearch', { file, query, lang: $('sublang').value || undefined });
+    if (g !== subGen) return;
+    if (query === undefined) $('subq').value = r.query;
+    say('substate', r.list.length ? `找到 ${r.list.length} 份，最符合的排在前面` : '找不到字幕。試試原文片名，或換一種語言');
+    $('sublist').replaceChildren(...r.list.map((s) => {
+      const row = document.createElement('div'); row.className = 'res';
+      const b = document.createElement('div'); b.className = 'b';
+      const t = document.createElement('b'); t.textContent = s.release || s.title;
+      const m = document.createElement('small');
+      const tag = (text, hit) => { const x = document.createElement('span'); x.className = 'tag' + (hit ? ' hit' : ''); x.textContent = text; return x; };
+      m.append(tag(conf.langs[s.lang] || s.lang));
+      if (s.hash) m.append(tag('與影片檔完全相符', true));
+      if (s.machine) m.append(tag('機器翻譯'));
+      if (s.hearing) m.append(tag('聽障字幕'));
+      if (s.parts > 1) m.append(tag(`分成 ${s.parts} 段`));
+      m.append([s.title && s.title + (s.year ? `（${s.year}）` : ''), s.episode ? `S${s.season}E${s.episode}` : '', `下載 ${s.downloads.toLocaleString()} 次`].filter(Boolean).join('・'));
+      b.append(t, m);
+      const get = async (slot) => {
+        const my = cur;
+        for (const x of $('sublist').querySelectorAll('button')) x.disabled = true;
+        say('substate', '下載中…');
+        try {
+          const d = await api('subsDownload', { file, fileId: s.fileId, lang: s.lang });
+          if (cur !== my) return;
+          await useSub(d, slot);
+          say('substate', `已套用到${slot.name}：${d.sub.label}${d.elsewhere ? '（影片資料夾不能寫入，存在程式的資料夾）' : ''}${d.remaining !== null ? `。今天還能下載 ${d.remaining} 份` : ''}`, 'ok');
+        } catch (e) { say('substate', e.message, 'bad'); }
+        for (const x of $('sublist').querySelectorAll('button')) x.disabled = false;
+      };
+      const one = document.createElement('button'); one.innerHTML = icon('download'); one.append('主字幕'); tipOn(one, '下載並設為主字幕'); one.onclick = () => get(slots[0]);
+      const two = document.createElement('button'); two.innerHTML = icon('download'); two.append('第二字幕'); tipOn(two, '下載並設為第二字幕'); two.onclick = () => get(slots[1]);
+      row.append(b, one, two);
+      return row;
+    }));
+  } catch (e) { if (g === subGen) say('substate', e.message, 'bad'); }
+}
+$('subfind').onclick = async () => {
+  if (!cur) return toast('請先選一部影片');
+  try { await loadConf(); } catch (e) { return toast(e.message); }
+  $('sublang').replaceChildren(new Option('依設定的語言', ''), ...Object.entries(conf.langs).map(([k, n]) => new Option(n, k)));
+  $('subq').value = ''; $('sublist').replaceChildren();
+  $('subdlg').showModal();
+  if (conf.osKey) findSubs(); else needKey('substate', ' OpenSubtitles ', 'subdlg');
+};
+$('subform').onsubmit = (e) => { e.preventDefault(); if (conf.osKey) findSubs($('subq').value.trim() || undefined); };
+$('sublang').onchange = () => $('subform').requestSubmit();
+
+// ---------- 更正影片資料 ----------
+let metaFile = null, metaGen = 0;
+async function openMeta(file) {
+  metaFile = file;
+  try {
+    await loadConf();
+    const p = await api('metaGuess', { file });
+    $('metaq').value = p.title; $('metatype').value = p.tv ? 'tv' : 'movie';
+  } catch (e) { return toast(e.message); }
+  $('metalist').replaceChildren(); say('metastate', '');
+  $('metaclear').hidden = (metas.get(file) || {}).state !== 'ok';
+  $('metadlg').showModal();
+  if (!conf.tmdbKey) needKey('metastate', ' TMDB ', 'metadlg'); else if ($('metaq').value) findMeta();
+}
+async function findMeta() {
+  const g = ++metaGen, file = metaFile, q = $('metaq').value.trim();
+  if (!q) return;
+  say('metastate', '搜尋中…'); $('metalist').replaceChildren();
+  try {
+    const { list } = await api('metaSearch', { query: q, type: $('metatype').value });
+    if (g !== metaGen) return;
+    say('metastate', list.length ? '' : '找不到。試試原文片名，或切換電影／影集');
+    $('metalist').replaceChildren(...list.map((x) => {
+      const row = document.createElement('div'); row.className = 'res';
+      const th = posterBox(); if (x.poster) { const i = document.createElement('img'); i.src = x.poster; i.alt = ''; i.referrerPolicy = 'no-referrer'; th.replaceChildren(i); }
+      const b = document.createElement('div'); b.className = 'b';
+      const t = document.createElement('b'); t.textContent = x.title + (x.year ? `（${x.year}）` : '');
+      const m = document.createElement('small'); m.textContent = x.original !== x.title ? x.original : '';
+      b.append(t, m);
+      const use = document.createElement('button'); use.textContent = '就是這部';
+      use.onclick = async () => {
+        say('metastate', '下載資料中…');
+        try { metaChanged(await api('metaSet', { file, type: x.type, id: x.id })); $('metadlg').close(); } catch (e) { say('metastate', e.message, 'bad'); }
+      };
+      row.append(th, b, use);
+      return row;
+    }));
+  } catch (e) { if (g === metaGen) say('metastate', e.message, 'bad'); }
+}
+$('metaform').onsubmit = (e) => { e.preventDefault(); if (conf.tmdbKey) findMeta(); };
+$('metatype').onchange = () => $('metaform').requestSubmit();
+$('metaclear').onclick = async () => { try { metaChanged(await api('metaClear', { file: metaFile })); $('metadlg').close(); } catch (e) { say('metastate', e.message, 'bad'); } };
+
 $('addsub').onclick = () => { if (cur) $('subfile').click(); else toast('請先選一部影片'); };
 $('subfile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) addSub(f); };
 async function addSub(f) {
@@ -396,7 +729,7 @@ addEventListener('drop', (e) => {
 // ---------- 外觀 ----------
 const style = store.get('style', { size: 1, color: '#FFFFFF' });
 const COLORS = [['#FFFFFF', '白'], ['#FFE45C', '黃'], ['#9BE7FF', '淺藍'], ['#A8F0A0', '淺綠'], ['#C8C8C8', '灰']];
-$('colors').append(...COLORS.map(([c, n]) => { const b = document.createElement('button'); b.style.background = c; b.setAttribute('aria-label', n); b.dataset.c = c; b.onclick = () => { style.color = c; applyStyle(); }; return b; }));
+$('colors').append(...COLORS.map(([c, n]) => { const b = document.createElement('button'); b.style.background = c; tipOn(b, n); b.dataset.c = c; b.onclick = () => { style.color = c; applyStyle(); }; return b; }));
 $('size').oninput = () => { style.size = +$('size').value; applyStyle(); };
 let styleTimer = 0;
 function applyStyle() {
@@ -424,7 +757,7 @@ window.__onGCastApiAvailable = (ok) => {
   rp = new F.RemotePlayer(); rc = new F.RemotePlayerController(rp);
   const E = F.RemotePlayerEventType;
   rc.addEventListener(E.CURRENT_TIME_CHANGED, () => { if (rp.isMediaLoaded && rp.currentTime > 0) castTime = rp.currentTime; });
-  rc.addEventListener(E.VOLUME_LEVEL_CHANGED, () => { $('vol').value = rp.volumeLevel; });
+  rc.addEventListener(E.VOLUME_LEVEL_CHANGED, () => showVolume(rp.volumeLevel));
   rc.addEventListener(E.PLAYER_STATE_CHANGED, () => {
     const m = casting() && castSession() && castSession().getMediaSession();
     if (m && m.playerState === 'IDLE' && m.idleReason === 'ERROR' && source && m.media && m.media.contentId.includes(source.token)) castFailed(gen);
@@ -445,8 +778,8 @@ window.__onGCastApiAvailable = (ok) => {
 };
 function castButton() {
   const on = casting();
-  $('cast').title = on ? '停止投影' : '投影到電視';
-  $('cast').setAttribute('aria-label', $('cast').title);
+  tipOn($('cast'), on ? '停止投影' : '投影到電視');
+  setIcon($('cast'), on ? 'casting' : 'cast');
   $('cast').classList.toggle('on', on);
 }
 $('cast').onclick = async () => {
@@ -471,7 +804,13 @@ async function castLoad(at, g, paused) {
   const mi = new M.MediaInfo(`${host()}/m/${source.token}/${source.name}`, source.type);
   mi.streamType = M.StreamType.BUFFERED;
   mi.duration = cur.duration;
-  mi.metadata = new M.GenericMediaMetadata(); mi.metadata.title = cur.name.replace(/\.[^.]+$/, '');
+  mi.metadata = new M.GenericMediaMetadata();
+  const info = metas.get(cur.file);
+  mi.metadata.title = info && info.state === 'ok' ? info.title : cur.name.replace(/\.[^.]+$/, '');
+  if (info && info.state === 'ok') mi.metadata.subtitle = [epText(info), info.episodeTitle || info.year].filter(Boolean).join('　');
+  const art = await api('castCover', { file: cur.file }).catch(() => ({}));
+  if (g !== gen) return;
+  if (art.token && chrome.cast.Image) mi.metadata.images = [new chrome.cast.Image(`${host()}/m/${art.token}/${art.name}`)];
   if (source.mode === 'hls') { mi.hlsSegmentFormat = M.HlsSegmentFormat.TS; mi.hlsVideoSegmentFormat = M.HlsVideoSegmentFormat.MPEG2_TS; }
   const pick = (s) => (s.id && !s.burn ? { id: s.id, enc: s.enc, offset: s.offset } : null);
   const [primary, secondary] = slots.map(pick);
@@ -520,26 +859,31 @@ $('play').onclick = toggle; v.onclick = toggle;
 $('back').onclick = () => seekTo(now() - 10); $('fwd').onclick = () => seekTo(now() + 10);
 $('seek').oninput = () => { seeking = true; $('time').textContent = `${fmt(+$('seek').value)} / ${fmt(cur && cur.duration)}`; };
 $('seek').onchange = () => { seeking = false; seekTo(+$('seek').value); $('seek').blur(); };
-$('vol').oninput = () => { const x = +$('vol').value; if (casting()) { rp.volumeLevel = x; rc.setVolumeLevel(); } else v.volume = x; };
+let muted = false, before = 1;
+function showVolume(x) { muted = x === 0; $('vol').value = x; setIcon($('mute'), muted ? 'mute' : 'vol'); tipOn($('mute'), muted ? '取消靜音（M）' : '靜音（M）'); }
+function setVolume(x) { if (casting()) { rp.volumeLevel = x; rc.setVolumeLevel(); } else v.volume = x; showVolume(x); }
+$('vol').oninput = () => setVolume(+$('vol').value);
+$('mute').onclick = () => { if (muted) setVolume(before || 1); else { before = +$('vol').value; setVolume(0); } };
+$('reveal').onclick = () => { if (cur) reveal(cur.file); };
 $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $('stagewrap').requestFullscreen());
 document.addEventListener('fullscreenchange', () => {
   const on = !!document.fullscreenElement;
-  $('full').title = on ? '離開全螢幕（F）' : '全螢幕（F）';
-  $('full').setAttribute('aria-label', on ? '離開全螢幕' : '全螢幕');
+  tipOn($('full'), on ? '離開全螢幕（F）' : '全螢幕（F）');
+  setIcon($('full'), on ? 'exit' : 'full');
 });
 v.ondblclick = () => $('full').click();
 let idle = 0;
 $('stagewrap').onmousemove = () => { $('stagewrap').classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => $('stagewrap').classList.add('idle'), 2500); };
 document.onkeydown = (e) => {
-  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (document.querySelector('dialog[open]') || (e.target.type !== 'range' && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
-  const f = { ' ': toggle, ArrowLeft: () => seekTo(now() - 10), ArrowRight: () => seekTo(now() + 10), f: () => $('full').click(), g: () => slots[0].id && slots[0].nudge(-0.1), h: () => slots[0].id && slots[0].nudge(0.1) }[e.key];
+  const f = { ' ': toggle, ArrowLeft: () => seekTo(now() - 10), ArrowRight: () => seekTo(now() + 10), f: () => $('full').click(), m: () => $('mute').click(), g: () => slots[0].id && slots[0].nudge(-0.1), h: () => slots[0].id && slots[0].nudge(0.1) }[e.key];
   if (f) { e.preventDefault(); f(); }
 };
 setInterval(() => {
   if (!cur) return;
   const paused = casting() ? rp.isPaused || !rp.isMediaLoaded : v.paused;
-  $('play').textContent = paused ? '播放' : '暫停';
+  setIcon($('play'), paused ? 'play' : 'pause'); tipOn($('play'), paused ? '播放（空白鍵）' : '暫停（空白鍵）');
   if (!seeking) { $('seek').value = now(); $('time').textContent = `${fmt(now())} / ${fmt(cur.duration)}`; }
 }, 250);
 // 播放中的影片若已從歷史紀錄刪除，就不再記錄

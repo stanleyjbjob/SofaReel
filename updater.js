@@ -3,9 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const http = require('http');
-const https = require('https');
 const { pipeline } = require('stream/promises');
+const net = require('./net');
 
 const REPO = 'stanleyjbjob/SofaReel';
 const ASSET = 'SofaReel-Setup.exe';
@@ -14,24 +13,8 @@ const MIN_GAP = 10 * 60000; // 自動檢查的最短間隔，避免一直重開�
 const TEST_API = process.env.SOFAREEL_UPDATE_API;
 const API = TEST_API || `https://api.github.com/repos/${REPO}/releases/latest`;
 
-// GET 並跟隨轉址；正式版只允許 https 且限 GitHub 的網域
 const HOSTS = /^(api\.github\.com|github\.com|[a-z0-9-]+\.githubusercontent\.com)$/;
-function get(url, headers, hops = 5) {
-  return new Promise((resolve, reject) => {
-    const u = new URL(url);
-    if (!TEST_API && (u.protocol !== 'https:' || !HOSTS.test(u.hostname))) return reject(new Error('不允許的下載網址：' + u.hostname));
-    const req = (u.protocol === 'https:' ? https : http).get(u, { headers }, (res) => {
-      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
-        res.resume();
-        if (!hops) return reject(new Error('轉址次數過多'));
-        return resolve(get(new URL(res.headers.location, u).href, headers, hops - 1));
-      }
-      resolve(res);
-    });
-    req.setTimeout(30000, () => req.destroy(new Error('連線逾時')));
-    req.on('error', reject);
-  });
-}
+const get = (url, headers) => net.open(url, { headers, hosts: HOSTS, test: !!TEST_API });
 
 // 比較 x.y.z；a 較新回傳正數
 function compare(a, b) {

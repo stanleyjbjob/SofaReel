@@ -12,6 +12,8 @@ Pick a video on your Windows PC, load subtitles, and watch it on your TV through
 
 - **Cast to TV**: works with Google Cast devices, and keeps playing after you close the window
 - **Subtitles**: SRT, VTT, ASS/SSA and text tracks embedded in MKV, with automatic detection of UTF-8, Big5, GB18030, EUC-KR and Shift_JIS
+- **Subtitle downloads**: search OpenSubtitles, or fetch the best match automatically when a video has none
+- **Posters and details**: matched from the file name through TMDB, and shown on the TV when casting
 - **Dual subtitles**: show two tracks at once, each with its own timing offset
 - **Plays almost anything**: compatible files are sent as is, MKV is remuxed without quality loss, and the rest is transcoded on the fly with full seeking (NVIDIA, Intel and AMD encoders are used when available)
 - **Favorite folders**: star the folders you use most and open them in one click
@@ -27,6 +29,10 @@ The user interface is currently in Traditional Chinese only. Translations are we
 
 Requires 64-bit Windows 10 or later and Chrome or Edge. The PC and the TV must be on the same local network.
 
+## Subtitle downloads and movie details
+
+Both use external services and need your own free API key, entered in Settings: [OpenSubtitles.com](https://www.opensubtitles.com/en/consumers) for subtitles and [TMDB](https://www.themoviedb.org/settings/api) for posters and details. Everything else works without them.
+
 ## Known limitations
 
 - Image-based subtitles (PGS, VobSub) are not supported
@@ -35,7 +41,8 @@ Requires 64-bit Windows 10 or later and Chrome or Edge. The PC and the TV must b
 ## Privacy and security
 
 - Videos stay on your local network. Nothing is uploaded and there is no telemetry.
-- The app only contacts Google (for the Cast component) and GitHub (for update checks, which can be turned off).
+- The app contacts Google (for the Cast component) and GitHub (for update checks, which can be turned off). Only after you enter an API key does it contact OpenSubtitles (sends titles and a file hash) and TMDB (sends titles).
+- API keys are stored only on your PC, unencrypted, in `%LOCALAPPDATA%\SofaReel\settings.json`.
 - The file browser only accepts connections from the PC itself. Devices on the network can only read the video and subtitles being cast, through random URLs.
 
 ## Development
@@ -52,5 +59,7 @@ To release: bump `version` in `package.json`, add a matching section to `CHANGEL
 ## License
 
 [MIT](LICENSE). The installer also bundles FFmpeg (GPL v3), Node.js and hls.js; see [installer/licenses/README.txt](installer/licenses/README.txt).
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Chromecast, Google Cast and Google TV are trademarks of Google LLC. This project is not affiliated with Google.

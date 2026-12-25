@@ -1,12 +1,13 @@
 // 沙發放映室啟動器：右下角圖示、啟動提示、單一執行個體；背後執行 SofaReelServer.exe（Node）
 // 與伺服器用 stdin / stdout 逐行溝通：
-//   伺服器 → 這裡：READY <port>、PAGES <n>、TV <0|1>、KEEP、RESTART、UPDATE <安裝檔>
+//   伺服器 → 這裡：READY <port>、PAGES <n>、TV <0|1>、KEEP、RESTART、UPDATE <安裝檔>、REVEAL <檔案>、EXPLORE <資料夾>
 //   這裡 → 伺服器：file <路徑>、quit、restart、update-started、update-cancelled；stdin 關閉也代表結束
 #ifndef UNICODE
 #define UNICODE
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -199,7 +200,45 @@ static BOOL confirm_tv(const wchar_t *what) {
 }
 static void do_restart(void) { if (!quitting && !restarting) { restarting = TRUE; show_splash(); stop_server(); } }
 
-static void on_update(const char *path);
+// 執行已核對過的安裝程式。Windows 會跳出一次權限確認；安裝程式會關閉並重新開啟播放器
+static DWORD WINAPI updater(LPVOID p) {
+  SHELLEXECUTEINFOW s = { sizeof s };
+  s.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+  s.lpVerb = L"runas";
+  s.lpFile = p;
+  s.lpParameters = L"/S /UPDATE";
+  s.nShow = SW_SHOWNORMAL;
+  PostMessageW(wnd, WM_UPDATED, ShellExecuteExW(&s), 0);
+  free(p);
+  return 0;
+}
+// 在檔案總管中選取檔案，或打開資料夾。不會執行檔案
+static DWORD WINAPI revealer(LPVOID p) {
+  wchar_t *path = p;
+  DWORD attr = GetFileAttributesW(path);
+  if (attr != INVALID_FILE_ATTRIBUTES) {
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    // 圖示程式在背景，Windows 預設不讓它把視窗帶到前面；送一個空的輸入事件可取得允許
+    INPUT in = { 0 };
+    in.type = INPUT_MOUSE;
+    SendInput(1, &in, sizeof in);
+    AllowSetForegroundWindow(ASFW_ANY);
+    if (attr & FILE_ATTRIBUTE_DIRECTORY) ShellExecuteW(NULL, L"explore", path, NULL, NULL, SW_SHOWNORMAL);
+    else {
+      LPITEMIDLIST id = ILCreateFromPathW(path);
+      if (id) { SHOpenFolderAndSelectItems(id, 0, NULL, 0); ILFree(id); }
+    }
+    CoUninitialize();
+  }
+  free(path);
+  return 0;
+}
+static void run_with_path(LPTHREAD_START_ROUTINE fn, const char *path) {
+  wchar_t *w = malloc(4096 * sizeof *w);
+  if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, w, 4096)) { free(w); return; }
+  CloseHandle(CreateThread(NULL, 0, fn, w, 0, NULL));
+}
+
 static void on_line(char *s) {
   if (!strncmp(s, "READY ", 6)) {
     port = atoi(s + 6);
@@ -216,25 +255,9 @@ static void on_line(char *s) {
     tip();
   } else if (!strcmp(s, "KEEP")) balloon(L"電視會繼續播放", L"要控制播放或結束，請點右下角的" APP L"圖示。");
   else if (!strcmp(s, "RESTART")) do_restart();
-  else if (!strncmp(s, "UPDATE ", 7)) on_update(s + 7);
-}
-
-// 執行已核對過的安裝程式。Windows 會跳出一次權限確認；安裝程式會關閉並重新開啟播放器
-static DWORD WINAPI updater(LPVOID p) {
-  SHELLEXECUTEINFOW s = { sizeof s };
-  s.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
-  s.lpVerb = L"runas";
-  s.lpFile = p;
-  s.lpParameters = L"/S /UPDATE";
-  s.nShow = SW_SHOWNORMAL;
-  PostMessageW(wnd, WM_UPDATED, ShellExecuteExW(&s), 0);
-  free(p);
-  return 0;
-}
-static void on_update(const char *path) {
-  wchar_t *w = malloc(4096 * sizeof *w);
-  if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, w, 4096)) { free(w); return; }
-  CloseHandle(CreateThread(NULL, 0, updater, w, 0, NULL));
+  else if (!strncmp(s, "UPDATE ", 7)) run_with_path(updater, s + 7);
+  else if (!strncmp(s, "REVEAL ", 7)) run_with_path(revealer, s + 7);
+  else if (!strncmp(s, "EXPLORE ", 8)) run_with_path(revealer, s + 8);
 }
 
 static void menu(void) {

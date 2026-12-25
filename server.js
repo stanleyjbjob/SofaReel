@@ -14,6 +14,7 @@ const subs = require('./subs');
 
 const { version: VERSION } = require('./package.json');
 const updater = require('./updater');
+const library = require('./library');
 let PORT = +(process.env.PORT || 8123);
 // 安裝版由右下角圖示程式（installer/launcher.c）啟動：訊息寫進記錄檔，關掉視窗後自動結束
 const PACKAGED = !!process.env.SOFAREEL_TRAY;
@@ -309,6 +310,8 @@ function publish(item) {
   for (const [t] of vtts.slice(0, -10)) media.delete(t);
   const files = [...media].filter(([, m]) => m.kind === 'file');
   for (const [t] of files.slice(0, -6)) media.delete(t);
+  const imgs = [...media].filter(([, m]) => m.kind === 'img');
+  for (const [t] of imgs.slice(0, -4)) media.delete(t);
   // 切換本機／電視時新舊工作階段會短暫並存，再舊的就關掉
   const hls = [...media].filter(([, m]) => m.kind === 'hls');
   for (const [t, m] of hls.slice(0, -2)) { media.delete(t); m.hls.close(); }
@@ -361,6 +364,9 @@ async function listSubs(file) {
   };
   await scan(dir, '');
   const zh = (l) => (/(cht|tc|zh|chi|tw|繁|中)/i.test(l.slice(base.length)) ? 1 : 0);
+  // 影片資料夾不能寫入時，下載的字幕放在程式的資料夾
+  const own = lib.fallbackDir(file);
+  for (const n of await fsp.readdir(own).catch(() => [])) found.push({ id: 'file:' + path.join(own, n), label: n, match: true, ass: false });
   return found.sort((a, b) => b.match - a.match || zh(b.label) - zh(a.label) || a.label.localeCompare(b.label));
 }
 
@@ -425,6 +431,19 @@ if (PACKAGED) {
 
 // ---------- 更新 ----------
 const update = updater({ version: VERSION, dir: DATA, canInstall: PACKAGED, install: (file) => tray('UPDATE ' + file) });
+
+// ---------- 字幕下載、封面與介紹 ----------
+const lib = library({
+  dir: DATA, version: VERSION,
+  // 取影片 10% 處（最多第 10 分鐘）的一格當縮圖
+  async grabFrame(file, out) {
+    await detected;
+    const { duration } = await probe(file);
+    const tmp = out.replace(/\.jpg$/, '.tmp.jpg');
+    await run(FFMPEG, ['-v', 'error', '-nostdin', '-y', '-ss', String(Math.min(600, duration * 0.1).toFixed(1)), '-i', file, '-frames:v', '1', '-an', '-sn', '-vf', 'scale=320:-2', '-q:v', '5', tmp]);
+    await fsp.rename(tmp, out);
+  },
+});
 
 // ---------- API（只限本機） ----------
 const api = {
@@ -517,6 +536,27 @@ const api = {
   async updateStatus() { return update.status(); },
   async updateAuto({ on }) { return update.setAuto(!!on); },
   async updateStart() { return update.start(); },
+  async settings() { return lib.settings(); },
+  async setSettings(o) { return lib.setSettings(o); },
+  async subsSearch({ file, query, lang }) { return lib.subsSearch(file, query, lang); },
+  async subsDownload({ file, fileId, lang }) { return lib.subsDownload(file, fileId, lang); },
+  async subsAuto({ file }) { return lib.subsAuto(file); },
+  async metaKnown({ files }) { return { items: lib.known(files) }; },
+  async metaFetch({ file }) { return lib.metaFetch(file); },
+  async metaGuess({ file }) { return lib.parse(file); },
+  async metaSearch({ query, type }) { return { list: await lib.metaSearch(query, type) }; },
+  async metaSet({ file, type, id }) { return lib.metaSet(file, type, id); },
+  async metaClear({ file }) { return lib.metaClear(file); },
+  // 投影時給電視顯示的封面
+  async castCover({ file }) { const f = lib.coverOf(file); return f && fs.existsSync(f) ? { token: publish({ kind: 'img', file: f, type: 'image/jpeg' }), name: 'cover.jpg' } : {}; },
+  // 在檔案總管顯示：影片會被選取，資料夾會直接打開。只顯示，不執行檔案
+  async reveal({ path: p }) {
+    if (typeof p !== 'string' || !path.isAbsolute(p) || /[\r\n]/.test(p)) throw new Error('路徑不正確');
+    const st = await fsp.stat(p);
+    if (!PACKAGED) return { opened: false };
+    tray((st.isDirectory() ? 'EXPLORE ' : 'REVEAL ') + path.normalize(p));
+    return { opened: true };
+  },
   async bye() { saidBye = true; return {}; },
   async cast({ on }) { castOn = !!on; if (on) lastTv = Date.now(); checkTv(); return {}; },
   async diag() {
@@ -597,7 +637,7 @@ async function serveMedia(req, res, parts) {
     res.on('close', () => { tvStreams--; lastTv = Date.now(); });
   }
   if (m.kind === 'vtt') return send(res, 200, m.body, 'text/vtt; charset=utf-8', cors);
-  if (m.kind === 'file') return sendFile(req, res, m.file, m.type, cors);
+  if (m.kind === 'file' || m.kind === 'img') return sendFile(req, res, m.file, m.type, cors);
   if (parts[1] === 'index.m3u8') return send(res, 200, m.hls.playlist(), 'application/x-mpegurl', cors);
   const s = /^seg(\d+)\.ts$/.exec(parts[1] || '');
   if (!s) return send(res, 404, 'not found', undefined, cors);
@@ -642,6 +682,11 @@ const server = http.createServer(async (req, res) => {
       res.on('close', () => { pages.delete(res); lastPage = Date.now(); tray('PAGES ' + pages.size); });
       return;
     }
+    if (url.pathname.startsWith('/cover/')) {
+      const f = lib.coverPath(url.pathname.slice(7));
+      if (!f || !fs.existsSync(f)) return send(res, 404, 'not found');
+      return send(res, 200, await fsp.readFile(f), 'image/jpeg', { 'Cache-Control': 'private, max-age=86400' });
+    }
     const s = STATIC[url.pathname];
     if (!s) return send(res, 404, 'not found');
     send(res, 200, await fsp.readFile(path.join(__dirname, 'public', s[0])), s[1]);
@@ -673,6 +718,7 @@ function shutdown(restart) {
   closing = true;
   for (const p of pages) push(p, { end: restart === true ? 'restart' : 'quit' });
   for (const p of children) p.kill('SIGKILL');
+  lib.flush();
   setTimeout(() => { try { fs.rmSync(CACHE, { recursive: true, force: true }); } catch { /* 下次啟動再清 */ } process.exit(0); }, 200);
 }
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => shutdown());
