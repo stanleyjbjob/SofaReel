@@ -648,7 +648,10 @@ setInterval(async () => {
     $('lan').value = server.lan.list.some((a) => a.address === saved) ? saved : server.lan.best || '';
     if (!server.ffmpeg) cover('缺少影片元件', '請重新安裝沙發放映室。');
   } catch (e) { return cover('無法啟動', e.message); }
-  api('updateStatus').then(showUpdate).then(() => api('updateCheck')).then(showUpdate).catch(() => {}); // 自動檢查失敗不打擾使用者
+  // 開啟時檢查一次，之後開著就每 3 小時再查；失敗不打擾使用者
+  const autoCheck = () => api('updateCheck').then(showUpdate).catch(() => {});
+  api('updateStatus').then(showUpdate).catch(() => {}).then(autoCheck);
+  setInterval(() => { if (!ended && alive) autoCheck(); }, 3 * 3600000);
   const h = new URLSearchParams(location.search).get('h');
   if (h) {
     history.replaceState(null, '', '/');

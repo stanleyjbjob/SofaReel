@@ -9,7 +9,7 @@ const { pipeline } = require('stream/promises');
 
 const REPO = 'stanleyjbjob/SofaReel';
 const ASSET = 'SofaReel-Setup.exe';
-const DAY = 24 * 3600000;
+const MIN_GAP = 10 * 60000; // 自動檢查的最短間隔，避免一直重開時超過 GitHub 的查詢上限
 // 測試用：改向本機的假更新伺服器查詢
 const TEST_API = process.env.SOFAREEL_UPDATE_API;
 const API = TEST_API || `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -67,7 +67,7 @@ module.exports = function updater({ version, dir, canInstall, install }) {
   const status = () => ({ current: version, auto: cfg.auto, latest: cfg.latest, newer: !!cfg.latest && compare(cfg.latest.version, version) > 0, canInstall, stage, progress, error });
 
   async function check(manual) {
-    if (!manual && (!cfg.auto || Date.now() - cfg.checked < DAY)) return status();
+    if (!manual && (!cfg.auto || Math.abs(Date.now() - cfg.checked) < MIN_GAP)) return status();
     let r;
     let text = '';
     try {
