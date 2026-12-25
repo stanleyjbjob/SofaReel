@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const v = $('v');
 const store = {
   get(k, d) { try { const x = localStorage.getItem('cp.' + k); return x === null ? d : JSON.parse(x); } catch { return d; } },
+  del(k) { try { localStorage.removeItem('cp.' + k); } catch { /* 略過 */ } },
   set(k, x) { try { localStorage.setItem('cp.' + k, JSON.stringify(x)); } catch { /* 無痕模式等 */ } },
 };
 async function api(name, data) {
@@ -50,24 +51,74 @@ const button = (e, sub) => {
   b.append(n, s); b.title = e.name;
   return b;
 };
-function recentList() {
-  const rs = store.get('recent', []);
-  if (!rs.length) return [];
-  const h = document.createElement('h3'); h.textContent = '繼續觀看';
-  const h2 = document.createElement('h3'); h2.textContent = '資料夾';
-  return [h, ...rs.map((r) => {
-    const t = store.get('pos.' + r.key, 0), b = button({ name: r.name }, fmt(t));
+// ---------- 歷史紀錄（只存在這台電腦的瀏覽器裡） ----------
+const history_ = () => store.get('recent', []);
+// 剩不到 5%（最多 3 分鐘，通常是片尾名單）就算看完，下次從頭播
+const watched = (t, d) => t > d - Math.min(180, d * 0.05);
+const inHistory = (key) => history_().some((r) => r.key === key);
+let tab = 'files';
+function showTab(t) {
+  tab = t;
+  showTabState();
+  if (t === 'history') renderHistory(); else browse(store.get('dir', ''));
+}
+function showTabState() {
+  const t = tab;
+  $('tabf').setAttribute('aria-selected', t === 'files'); $('tabh').setAttribute('aria-selected', t === 'history');
+  $('path').hidden = t !== 'files'; $('histbar').hidden = t !== 'history';
+}
+$('tabf').onclick = () => showTab('files');
+$('tabh').onclick = () => showTab('history');
+$('tabs').onkeydown = (e) => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  e.stopPropagation(); showTab(tab === 'files' ? 'history' : 'files'); $(tab === 'files' ? 'tabf' : 'tabh').focus();
+};
+function whenText(at) {
+  if (!at) return '';
+  const d = new Date(at), day = (x) => new Date(x).setHours(0, 0, 0, 0), n = Math.round((day(Date.now()) - day(d)) / 864e5);
+  return n === 0 ? '今天' : n === 1 ? '昨天' : (d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '/') + `${d.getMonth() + 1}/${d.getDate()}`;
+}
+function renderHistory() {
+  const rs = history_(), list = $('list');
+  $('histn').textContent = `${rs.length} 部影片`;
+  $('histclear').disabled = !rs.length;
+  if (!rs.length) { list.innerHTML = '<div class="empty">還沒有看過影片。看過的會列在這裡，可以從上次的位置繼續。</div>'; return; }
+  list.replaceChildren(...rs.map((r, i) => {
+    const t = store.get('pos.' + r.key, 0), row = document.createElement('div');
+    row.className = 'hist';
+    const b = button({ name: r.name }, [whenText(r.at), watched(t, r.duration) ? '已看完' : `看到 ${fmt(t)}／${fmt(r.duration)}`].filter(Boolean).join('・'));
+    b.className = 'open'; b.title = r.file;
     const p = document.createElement('div'); p.className = 'resume';
-    const i = document.createElement('i'); i.style.width = Math.min(100, t / r.duration * 100) + '%';
-    p.append(i); b.firstChild.append(p);
+    const bar = document.createElement('i'); bar.style.width = Math.min(100, t / r.duration * 100) + '%';
+    p.append(bar); b.append(p);
     b.dataset.file = r.file; b.setAttribute('aria-current', !!cur && cur.file === r.file);
     b.onclick = () => openFile(r.file);
-    return b;
-  }), h2];
+    const x = document.createElement('button');
+    x.className = 'del'; x.title = '從歷史紀錄刪除（不會刪除影片檔）'; x.setAttribute('aria-label', `從歷史紀錄刪除 ${r.name}`);
+    x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></svg>';
+    x.onclick = () => {
+      forget([r]); renderHistory();
+      const next = list.querySelectorAll('.del'); (next[Math.min(i, next.length - 1)] || $('tabh')).focus();
+    };
+    row.append(b, x);
+    return row;
+  }));
 }
+// 連同觀看位置與字幕選擇一起刪除
+function forget(rs) {
+  const files = new Set(rs.map((r) => r.file));
+  store.set('recent', history_().filter((r) => !files.has(r.file)));
+  for (const r of rs) { store.del('pos.' + r.key); store.del('subs.' + r.key); }
+}
+$('histclear').onclick = async () => {
+  const rs = history_();
+  if (await askBox('清除全部歷史紀錄？', `會刪除 ${rs.length} 部影片的觀看位置和字幕設定，無法復原。影片檔案不會被刪除。`, '全部清除')) { forget(rs); renderHistory(); }
+};
+
 async function browse(dir) {
   try {
     const r = await api('browse', { dir });
+    if (tab !== 'files') return;
     store.set('dir', r.dir);
     parentDir = r.parent;
     $('up').disabled = r.parent === null;
@@ -76,7 +127,7 @@ async function browse(dir) {
     $('dir').title = r.dir;
     const list = $('list');
     $('home').hidden = !r.dir; $('up').hidden = !r.dir;
-    list.replaceChildren(...(r.dir ? [] : recentList()), ...r.entries.map((e) => {
+    list.replaceChildren(...r.entries.map((e) => {
       const b = button(e, e.dir ? '›' : e.size ? (e.size > 1e9 ? (e.size / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(e.size / 1e6)) + ' MB') : '');
       if (e.dir) b.className = 'dir'; else { b.dataset.file = e.path; b.setAttribute('aria-current', !!cur && cur.file === e.path); }
       b.onclick = () => (e.dir ? browse(e.path) : openFile(e.path));
@@ -104,7 +155,8 @@ async function openFile(file, adopt) {
     const info = await api('open', { file });
     if (g !== gen) return;
     cur = info;
-    store.set('recent', [{ file, name: info.name, key: info.key, duration: info.duration || 1 }, ...store.get('recent', []).filter((r) => r.file !== file)].slice(0, 6));
+    store.set('recent', [{ file, name: info.name, key: info.key, duration: info.duration || 1, at: Date.now() }, ...history_().filter((r) => r.file !== file)].slice(0, 200));
+    if (tab === 'history') renderHistory();
     for (const b of $('list').querySelectorAll('[data-file]')) b.setAttribute('aria-current', b.dataset.file === file);
     $('title').textContent = info.name; $('title').title = info.name;
     document.title = info.name + '｜SofaReel 沙發放映室';
@@ -123,7 +175,7 @@ async function openFile(file, adopt) {
     if (g !== gen) return;
     if (adopt) { source = adopt.source; showCasting(); return; }
     const pos = store.get('pos.' + info.key, 0);
-    await start(pos > 30 && pos < info.duration - 60 ? pos : 0, wasCasting);
+    await start(pos > 10 && !watched(pos, info.duration) ? pos : 0, wasCasting);
   } catch (e) { if (g === gen) { cover('無法開啟影片', e.message); cur = null; } }
 }
 
@@ -252,7 +304,7 @@ async function loadCues(s) {
 let changeTimer = 0;
 function changed(burnToggled) {
   if (!cur) return;
-  if (!slots.some((s) => s.id.startsWith('up:'))) store.set('subs.' + cur.key, slots.map(({ id, enc, offset, burn }) => ({ id, enc, offset, burn })));
+  if (inHistory(cur.key) && !slots.some((s) => s.id.startsWith('up:'))) store.set('subs.' + cur.key, slots.map(({ id, enc, offset, burn }) => ({ id, enc, offset, burn })));
   clearTimeout(changeTimer);
   const reprep = burnToggled || slots[0].burn || (source && source.burned);
   if (source) source.burned = slots[0].burn;
@@ -348,7 +400,8 @@ window.__onGCastApiAvailable = (ok) => {
 };
 function castButton() {
   const on = casting();
-  $('cast').textContent = on ? '停止投影' : '投影到電視';
+  $('cast').title = on ? '停止投影' : '投影到電視';
+  $('cast').setAttribute('aria-label', $('cast').title);
   $('cast').classList.toggle('on', on);
 }
 $('cast').onclick = async () => {
@@ -424,6 +477,11 @@ $('seek').oninput = () => { seeking = true; $('time').textContent = `${fmt(+$('s
 $('seek').onchange = () => { seeking = false; seekTo(+$('seek').value); $('seek').blur(); };
 $('vol').oninput = () => { const x = +$('vol').value; if (casting()) { rp.volumeLevel = x; rc.setVolumeLevel(); } else v.volume = x; };
 $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $('stagewrap').requestFullscreen());
+document.addEventListener('fullscreenchange', () => {
+  const on = !!document.fullscreenElement;
+  $('full').title = on ? '離開全螢幕（F）' : '全螢幕（F）';
+  $('full').setAttribute('aria-label', on ? '離開全螢幕' : '全螢幕');
+});
 v.ondblclick = () => $('full').click();
 let idle = 0;
 $('stagewrap').onmousemove = () => { $('stagewrap').classList.remove('idle'); clearTimeout(idle); idle = setTimeout(() => $('stagewrap').classList.add('idle'), 2500); };
@@ -439,7 +497,8 @@ setInterval(() => {
   $('play').textContent = paused ? '播放' : '暫停';
   if (!seeking) { $('seek').value = now(); $('time').textContent = `${fmt(now())} / ${fmt(cur.duration)}`; }
 }, 250);
-function savePos(t) { if (cur && source) store.set('pos.' + cur.key, Math.floor(t ?? now())); }
+// 播放中的影片若已從歷史紀錄刪除，就不再記錄
+function savePos(t) { if (cur && source && inHistory(cur.key)) store.set('pos.' + cur.key, Math.floor(t ?? now())); }
 setInterval(savePos0, 5000); function savePos0() { savePos(); }
 addEventListener('pagehide', savePos0);
 const restart = () => { if (cur && source) start(now()); };
@@ -452,6 +511,7 @@ $('lan').onchange = () => { store.set('lan', $('lan').value); if (casting()) res
 async function openPath(file) {
   gen++; // 讓首頁清單不要蓋過來
   while (!server) await new Promise((r) => setTimeout(r, 50));
+  tab = 'files'; showTabState();
   await browse(file.replace(/[\\/][^\\/]*$/, '') + (/^[a-z]:[\\/][^\\/]*$/i.test(file) ? '\\' : ''));
   return openFile(file);
 }
@@ -491,15 +551,13 @@ async function ask(what, name) {
   if (!(await confirmTv(what))) return;
   try { await api(name); } catch (e) { toast(e.message); }
 }
-async function confirmTv(what) {
-  if (casting()) {
-    $('askt').textContent = `確定要${what}嗎？`; $('asky').textContent = what;
-    $('ask').showModal();
-    const yes = await new Promise((r) => { $('asky').onclick = () => r(true); $('askn').onclick = () => r(false); $('ask').oncancel = () => r(false); });
-    $('ask').close();
-    return yes;
-  }
-  return true;
+const confirmTv = async (what) => !casting() || askBox(`確定要${what}嗎？`, '電視正在播放，會跟著停止。', what);
+async function askBox(title, text, yes) {
+  $('askt').textContent = title; $('askp').textContent = text; $('asky').textContent = yes;
+  $('ask').showModal();
+  const ok = await new Promise((r) => { $('asky').onclick = () => r(true); $('askn').onclick = () => r(false); $('ask').oncancel = () => r(false); });
+  $('ask').close();
+  return ok;
 }
 $('quit').onclick = () => ask('結束程式', 'quit');
 $('restart').onclick = () => ask('重新啟動', 'restart');
@@ -597,5 +655,5 @@ setInterval(async () => {
     const { file } = await api('take', { id: h });
     if (file) return openPath(file);
   }
-  if (!cur && !gen) browse(store.get('recent', []).length ? '' : store.get('dir', ''));
+  if (!cur && !gen) showTab(history_().length ? 'history' : 'files');
 })();

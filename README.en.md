@@ -14,6 +14,7 @@ Pick a video on your Windows PC, load subtitles, and watch it on your TV through
 - **Subtitles**: SRT, VTT, ASS/SSA and text tracks embedded in MKV, with automatic detection of UTF-8, Big5, GB18030, EUC-KR and Shift_JIS
 - **Dual subtitles**: show two tracks at once, each with its own timing offset
 - **Plays almost anything**: compatible files are sent as is, MKV is remuxed without quality loss, and the rest is transcoded on the fly with full seeking (NVIDIA, Intel and AMD encoders are used when available)
+- **History**: resume where you left off, and delete single entries or everything; stored only on your PC
 - **One-click updates**: downloads are checked against a SHA-256 hash before installing
 
 The user interface is currently in Traditional Chinese only. Translations are welcome.
