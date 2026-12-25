@@ -40,6 +40,10 @@ h2{font-size:15px;font-weight:700;margin:0 0 10px}
 main{display:flex;flex-direction:column;min-width:0;min-height:0;background:#000}
 #stage{position:relative;flex:1;min-height:0;container-type:size;overflow:hidden}
 video{width:100%;height:100%;display:block;background:#000}
+/* Windows 上的 Chromium 在全螢幕時，若沒有東西蓋住影片，會改用硬體疊加層直接輸出，連黑邊一起蓋掉網頁，
+   落在黑邊上的字幕就消失了（DirectCompositionLetterboxVideoOptimization）。
+   永遠放一層 1% 的黑色在影片上，就不會被這樣處理。不能改成完全透明或移除 */
+#veil{position:absolute;inset:0;background:#00000003;pointer-events:none}
 #subs{position:absolute;left:4%;right:4%;bottom:5%;text-align:center;pointer-events:none;white-space:pre-line;font-weight:600;line-height:1.35;color:var(--sub-color);font-size:calc(5.2cqh*var(--sub-size));text-shadow:0 0 .12em #000,.05em .05em .06em #000,-.05em -.05em .06em #000,.05em -.05em .06em #000,-.05em .05em .06em #000}
 #cover{position:absolute;inset:0;background:var(--bg);display:grid;place-content:center;justify-items:center;text-align:center;padding:24px;gap:14px}
 #cover p{margin:0;max-width:34em}
@@ -185,7 +189,8 @@ body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;borde
 <main>
   <div id="stagewrap">
     <div id="stage">
-      <video id="v" playsinline></video>
+      <video id="v" playsinline disableremoteplayback></video>
+      <div id="veil"></div>
       <div id="subs"></div>
       <div id="cover"><p class="t">三個步驟，在電視上看電影</p><p class="d" hidden></p>
         <ol class="steps" id="steps">

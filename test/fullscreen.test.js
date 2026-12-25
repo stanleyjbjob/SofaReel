@@ -42,6 +42,8 @@ test('全螢幕時字幕不被控制列蓋住', { skip: !chrome || typeof WebSoc
   assert.ok(s.full && s.text.length > 0 && !s.idle);
   assert.ok(s.subs <= s.bar, `字幕底部 ${s.subs} 應在控制列頂端 ${s.bar} 之上`);
   assert.ok(s.top >= 0, '放大的雙字幕仍在畫面內');
+  // Windows 的硬體疊加層會蓋掉黑邊上的字幕，這層不能少（見 index.html 的 #veil）
+  assert.ok(await run("(() => { const e = $('veil'), a = e.getBoundingClientRect(), b = v.getBoundingClientRect(), c = getComputedStyle(e); return parseFloat(c.backgroundColor.split(',')[3]) > 0 && c.opacity === '1' && a.width >= b.width && a.height >= b.height && !!(v.compareDocumentPosition(e) & 4); })()"), '影片上要有一層幾乎透明的遮罩');
 
   await run("showTip($('title')); 0");
   await sleep(3000); // 沒有移動滑鼠也要自動隱藏
