@@ -55,7 +55,7 @@ module.exports = function (getKey) {
     if (!zh) throw new Error('TMDB 找不到這部影片');
     const en = zh.overview ? null : await get('en-US');
     const out = {
-      type, id, title: zh.title || zh.name, original: zh.original_title || zh.original_name, year: yearOf(zh.release_date || zh.first_air_date),
+      type, id, lang: zh.original_language || '', title: zh.title || zh.name, original: zh.original_title || zh.original_name, year: yearOf(zh.release_date || zh.first_air_date),
       runtime: zh.runtime || null, genres: (zh.genres || []).map((g) => g.name), overview: zh.overview || (en && en.overview) || '', poster: zh.poster_path || null,
     };
     if (type === 'tv' && p.episode !== null) {

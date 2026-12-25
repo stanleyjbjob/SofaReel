@@ -111,7 +111,7 @@ async function probe(file) {
     size: st.size,
     duration: +j.format.duration || +v.duration || 0,
     video: { index: v.index, codec: v.codec_name, pixFmt: v.pix_fmt || '', width: v.width, height: v.height },
-    audio: j.streams.filter((s) => s.codec_type === 'audio').map((s, i) => ({ index: s.index, codec: s.codec_name, channels: s.channels || 2, label: label(s, i) })),
+    audio: j.streams.filter((s) => s.codec_type === 'audio').map((s, i) => ({ index: s.index, codec: s.codec_name, channels: s.channels || 2, lang: (s.tags && s.tags.language) || '', title: (s.tags && s.tags.title) || '', default: !!(s.disposition && s.disposition.default), aside: !!(s.disposition && (s.disposition.comment || s.disposition.visual_impaired || s.disposition.descriptions)) })),
     subtitles: j.streams.filter((s) => s.codec_type === 'subtitle').map((s, i) => ({ index: s.index, codec: s.codec_name, text: TEXT_SUBS.has(s.codec_name), label: label(s, i) })),
   };
   probeCache.set(key, info);
@@ -469,7 +469,7 @@ const api = {
   async open({ file }) {
     const info = await probe(file);
     return {
-      file, name: path.basename(file), key: info.key, duration: info.duration, video: info.video, audio: info.audio,
+      file, name: path.basename(file), key: info.key, duration: info.duration, video: info.video, audio: info.audio, series: lib.series(file),
       subs: [
         ...(await listSubs(file)),
         ...info.subtitles.map((s) => ({ id: `embed:${s.index}`, label: `內嵌：${s.label}（${s.codec}）`, ass: ['ass', 'ssa'].includes(s.codec), disabled: !s.text })),
@@ -591,6 +591,7 @@ async function readDir(dir) {
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/audio.js': ['audio.js', 'text/javascript; charset=utf-8'],
   '/hls.min.js': ['hls.min.js', 'text/javascript; charset=utf-8'],
 };
 const isLocal = (req) => /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '');

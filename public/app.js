@@ -72,9 +72,10 @@ function actButton(name, text, onclick, cls = '') {
 // ---------- 選單 ----------
 function openMenu(items, at) {
   const m = $('menu');
-  m.replaceChildren(...items.filter(Boolean).map(([ic, text, fn]) => {
+  m.replaceChildren(...items.filter(Boolean).map(([ic, text, fn, checked]) => {
     const b = document.createElement('button');
-    b.setAttribute('role', 'menuitem'); b.innerHTML = icon(ic); b.append(text);
+    b.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemradio'); if (checked !== undefined) b.setAttribute('aria-checked', checked);
+    b.innerHTML = icon(ic); b.append(text);
     b.onclick = () => { m.hidePopover(); fn(); };
     return b;
   }));
@@ -82,8 +83,8 @@ function openMenu(items, at) {
   if (m.matches(':popover-open')) m.hidePopover();
   m.showPopover();
   m.style.left = Math.max(6, Math.min(innerWidth - m.offsetWidth - 6, at.x)) + 'px';
-  m.style.top = Math.max(6, Math.min(innerHeight - m.offsetHeight - 6, at.y)) + 'px';
-  m.firstElementChild.focus();
+  m.style.top = Math.max(6, Math.min(innerHeight - m.offsetHeight - 6, at.up ? at.y - m.offsetHeight : at.y)) + 'px';
+  (m.querySelector('[aria-checked=true]') || m.firstElementChild).focus();
 }
 $('menu').onkeydown = (e) => {
   const d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -106,16 +107,16 @@ async function reveal(p) {
 }
 
 // ---------- 遮罩訊息 ----------
-function cover(title, detail = '', { progress = null, action = null, cast = false } = {}) {
+function cover(title, detail = '', { progress = null, action = null, action2 = null, cast = false } = {}) {
   const c = $('cover');
   c.hidden = !title;
   $('steps').hidden = true;
   if (!title) return;
   c.classList.toggle('cast', cast);
-  const [t, d] = c.querySelectorAll('p'), p = c.querySelector('progress'), b = c.querySelector('button');
+  const [t, d] = c.querySelectorAll('p'), p = c.querySelector('progress'), bs = c.querySelectorAll('button');
   t.textContent = title; d.textContent = detail; d.hidden = !detail;
   p.hidden = progress === null; if (progress !== null) p.value = progress;
-  b.hidden = !action; if (action) { b.textContent = action[0]; b.onclick = action[1]; }
+  [action, action2].forEach((x, i) => { bs[i].hidden = !x; if (x) { bs[i].textContent = x[0]; bs[i].onclick = x[1]; } });
 }
 
 // ---------- 檔案清單 ----------
@@ -252,11 +253,13 @@ function renderHistory() {
 function forget(rs) {
   const files = new Set(rs.map((r) => r.file));
   store.set('recent', history_().filter((r) => !files.has(r.file)));
-  for (const r of rs) { store.del('pos.' + r.key); store.del('subs.' + r.key); }
+  for (const r of rs) { store.del('pos.' + r.key); store.del('subs.' + r.key); store.del('audio.' + r.key); }
+  // 全部清除時，影集記住的語言也一起清掉（裡面有片名）
+  if (!history_().length) for (const k of Object.keys(localStorage)) if (k.startsWith('cp.aseries.')) localStorage.removeItem(k);
 }
 $('histclear').onclick = async () => {
   const rs = history_();
-  if (await askBox('清除全部歷史紀錄？', `會刪除 ${rs.length} 部影片的觀看位置和字幕設定，無法復原。影片檔案不會被刪除。`, '全部清除')) { forget(rs); renderHistory(); }
+  if (await askBox('清除全部歷史紀錄？', `會刪除 ${rs.length} 部影片的觀看位置、字幕與聲音設定，無法復原。影片檔案不會被刪除。`, '全部清除')) { forget(rs); renderHistory(); }
 };
 
 // ---------- 收藏資料夾 ----------
@@ -352,7 +355,6 @@ async function openFile(file, adopt) {
     document.title = info.name + '｜SofaReel 沙發放映室';
     $('seek').max = info.duration || 1;
     $('seek').disabled = $('play').disabled = false;
-    $('audio').replaceChildren(...(info.audio.length ? info.audio : [{ label: '沒有聲音', codec: '' }]).map((a, i) => new Option(a.codec ? `${a.label}（${a.codec} ${a.channels} 聲道）` : a.label, i)));
     slots.forEach((s) => Object.assign(s, { id: '', enc: 'auto', offset: 0, cues: [], burn: false }));
     const saved = store.get('subs.' + info.key, null);
     const has = (id) => info.subs.some((x) => x.id === id && !x.disabled);
@@ -362,6 +364,8 @@ async function openFile(file, adopt) {
     slots.forEach(renderSlot);
     $('d1').open = !!slots[1].id;
     await Promise.all(slots.map(loadCues));
+    if (g !== gen) return;
+    await setupAudio(info, adopt);
     if (g !== gen) return;
     if (adopt) { source = adopt.source; showCasting(); return; }
     const pos = store.get('pos.' + info.key, 0);
@@ -375,7 +379,7 @@ async function openFile(file, adopt) {
 async function prepare(target, g, force) {
   const burn = slots[0].burn && slots[0].id ? { id: slots[0].id, enc: slots[0].enc, offset: slots[0].offset } : null;
   const localHevc = !!v.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0"');
-  let r = await api('prepare', { file: cur.file, audio: +$('audio').value || 0, hevc: target === 'cast' ? $('hevc').checked : localHevc, force: force || $('force').checked, burn });
+  let r = await api('prepare', { file: cur.file, audio, hevc: target === 'cast' ? $('hevc').checked : localHevc, force: force || $('force').checked, burn });
   if (r.mode === 'remux') {
     const why = r.why, id = r.job;
     let skip = false;
@@ -383,7 +387,10 @@ async function prepare(target, g, force) {
       const j = await api('job', { id });
       if (g !== gen) return null;
       if (j.done) { r = { ...j, why }; break; }
-      cover('正在準備影片', `${why}，畫質不變，只需做一次。`, { progress: j.progress, action: ['不等了，直接轉碼播放', () => { skip = true; }] });
+      cover(switching ? `正在換成${switching.name}` : '正在準備影片', `${why}，畫質不變，只需做一次。`, {
+        progress: j.progress, action: ['不等了，直接轉碼播放', () => { skip = true; }],
+        action2: switching && ['取消，回到原本的聲音', () => { const s = switching; api('cancel', { id }).catch(() => {}); audio = s.from; showAudio(); rememberAudio(); start(s.at, undefined, { paused: s.paused }); }],
+      });
       await new Promise((ok) => setTimeout(ok, 400));
       if (skip) { await api('cancel', { id }); return prepare(target, g, true); }
     }
@@ -391,19 +398,23 @@ async function prepare(target, g, force) {
   r.forced = !!force;
   return r;
 }
-async function start(at, onTv, { force = false, paused = false } = {}) {
+let loading = null;   // 準備期間記住要從哪裡、以什麼狀態繼續
+let switching = null; // 正在換音軌：{ from, name, at, paused }
+async function start(at, onTv, { force = false, paused = false, change = null } = {}) {
   if (!cur) return;
+  loading = { at, paused }; switching = change;
   const g = ++gen;
   onTv = onTv ?? casting();
   stopLocal();
   if (casting()) { castTime = at; }
-  cover(onTv ? '正在送到電視…' : '載入中…');
+  cover(change ? `正在換成${change.name}…` : onTv ? '正在送到電視…' : '載入中…');
   try {
     const s = await prepare(onTv ? 'cast' : 'local', g, force);
     if (!s || g !== gen) return;
     source = s;
     $('how').textContent = '目前：' + { direct: '原檔直接播放', remux: '換成 MP4 容器，畫質不變', hls: '即時轉碼' }[s.mode] + (s.why ? `（${s.why}）` : '');
     if (onTv && casting()) await castLoad(at, g, paused); else await playLocal(at, g, paused);
+    if (g === gen) loading = switching = null;
   } catch (e) { if (g === gen) cover('無法播放', e.message, { action: ['再試一次', () => start(at)] }); }
 }
 function stopLocal() {
@@ -553,6 +564,7 @@ function showConf() {
   $('oskey').value = ''; $('oskey').placeholder = conf.osKey ? `已設定（${conf.osKey}），輸入新的可更換` : '貼上 API key';
   $('tmkey').value = ''; $('tmkey').placeholder = conf.tmdbKey ? `已設定（${conf.tmdbKey}），輸入新的可更換` : '貼上 API key';
   $('osauto').checked = conf.osAuto; $('tmauto').checked = conf.tmdbAuto; $('thumbs').checked = conf.thumbs;
+  showAudioConf();
   $('oslangs').replaceChildren(...[0, 1, 2].map((i) => {
     const s = document.createElement('select'); s.setAttribute('aria-label', `第 ${i + 1} 順位語言`);
     s.append(...(i ? [new Option('（無）', '')] : []), ...Object.entries(conf.langs).map(([k, n]) => new Option(n, k)));
@@ -561,12 +573,22 @@ function showConf() {
     return s;
   }));
 }
+function showAudioConf() {
+  const name = (k) => (k === 'orig' ? '原音' : AudioTracks.langName(k));
+  $('aulangs').replaceChildren(...[0, 1, 2].map((i) => {
+    const s = document.createElement('select'); s.setAttribute('aria-label', `第 ${i + 1} 順位聲音語言`);
+    s.append(new Option(i ? '（無）' : '影片預設', ''), ...conf.audioChoices.map((k) => new Option(name(k), k)));
+    s.value = conf.audioLangs[i] || '';
+    s.onchange = () => saveConf({ audioLangs: [...$('aulangs').children].map((x) => x.value).filter(Boolean) }, 'austate');
+    return s;
+  }));
+}
 async function saveConf(o, id) {
   try { conf = await api('setSettings', o); showConf(); return true; } catch (e) { say(id, e.message, 'bad'); return false; }
 }
 async function openSettings() {
   try { await loadConf(); } catch (e) { return toast(e.message); }
-  showConf(); say('osstate', ''); say('tmstate', '');
+  showConf(); say('austate', ''); say('osstate', ''); say('tmstate', '');
   $('setdlg').showModal();
 }
 $('setb').onclick = openSettings;
@@ -824,7 +846,7 @@ async function castLoad(at, g, paused) {
     mi.tracks = [tr]; active.push(1);
   }
   mi.textTrackStyle = castStyle();
-  mi.customData = { file: cur.file, source, subs: slots.map(({ id, enc, offset, burn }) => ({ id, enc, offset, burn })) };
+  mi.customData = { file: cur.file, source, audio, subs: slots.map(({ id, enc, offset, burn }) => ({ id, enc, offset, burn })) };
   const rq = new M.LoadRequest(mi);
   rq.currentTime = at; rq.autoplay = !paused; rq.activeTrackIds = active;
   castTime = at;
@@ -871,6 +893,8 @@ document.addEventListener('fullscreenchange', () => {
   tipOn($('full'), on ? '離開全螢幕（F）' : '全螢幕（F）');
   setIcon($('full'), on ? 'exit' : 'full');
   hideTip(); wakeBar();
+  // 全螢幕時，外面的元素點不到也看不到，所以把選單和通知搬進去
+  (document.fullscreenElement || document.body).append($('menu'), $('msg'));
 });
 v.ondblclick = () => $('full').click();
 let idle = 0;
@@ -887,7 +911,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--barh', $(
 document.onkeydown = (e) => {
   if (document.querySelector('dialog[open]') || (e.target.type !== 'range' && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
-  const f = { ' ': toggle, ArrowLeft: () => seekTo(now() - 10), ArrowRight: () => seekTo(now() + 10), f: () => $('full').click(), m: () => $('mute').click(), g: () => slots[0].id && slots[0].nudge(-0.1), h: () => slots[0].id && slots[0].nudge(0.1) }[e.key];
+  const f = { ' ': toggle, ArrowLeft: () => seekTo(now() - 10), ArrowRight: () => seekTo(now() + 10), f: () => $('full').click(), m: () => $('mute').click(), a: () => cur && cur.audio.length > 1 && changeAudio((audio + 1) % cur.audio.length), g: () => slots[0].id && slots[0].nudge(-0.1), h: () => slots[0].id && slots[0].nudge(0.1) }[e.key];
   if (f) { e.preventDefault(); f(); }
 };
 setInterval(() => {
@@ -901,7 +925,48 @@ function savePos(t) { if (cur && source && inHistory(cur.key)) store.set('pos.' 
 setInterval(savePos0, 5000); function savePos0() { savePos(); }
 addEventListener('pagehide', savePos0);
 const restart = () => { if (cur && source) start(now()); };
-$('audio').onchange = restart;
+// ---------- 聲音語言 ----------
+let audio = 0;
+const { trackName, trackInfo, langCode, pickAudio } = AudioTracks;
+async function setupAudio(info, adopt) {
+  const many = info.audio.length > 1;
+  $('track').hidden = $('audiosec').hidden = !many;
+  $('audio').replaceChildren(...info.audio.map((a, i) => new Option(`${trackName(a, i)}（${trackInfo(a)}）`, i)));
+  audio = 0;
+  if (!many) return;
+  if (adopt && Number.isInteger(adopt.audio)) audio = adopt.audio;
+  else {
+    if (!conf) await loadConf().catch(() => {});
+    const prefs = (conf && conf.audioLangs) || [];
+    // 偏好原音時要知道原始語言，最多等 2 秒
+    if (prefs.includes('orig') && !(metas.get(info.file) || {}).lang) await Promise.race([api('metaFetch', { file: info.file }).then(metaChanged).catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
+    audio = pickAudio(info.audio, { saved: store.get('audio.' + info.key, null), series: info.series && store.get('aseries.' + info.series, null), prefs, original: (metas.get(info.file) || {}).lang });
+  }
+  showAudio();
+}
+function showAudio() {
+  $('audio').value = audio;
+  tipOn($('track'), `聲音語言：${trackName(cur.audio[audio], audio)}（A）`);
+}
+function rememberAudio() {
+  if (!inHistory(cur.key)) return;
+  const a = cur.audio[audio], lang = langCode(a.lang);
+  store.set('audio.' + cur.key, { i: audio, lang });
+  if (cur.series) store.set('aseries.' + cur.series, { lang, title: a.title || '' });
+}
+function changeAudio(i) {
+  if (!cur || i === audio || !cur.audio[i]) return;
+  // 連續切換時，取消會回到最初那一軌
+  const at = loading ? loading.at : now(), paused = loading ? loading.paused : casting() ? rp.isPaused : v.paused;
+  const from = switching ? switching.from : audio;
+  audio = i; showAudio(); rememberAudio();
+  start(at, undefined, { paused, change: from === i ? null : { from, name: trackName(cur.audio[i], i), at, paused } });
+}
+$('audio').onchange = () => changeAudio(+$('audio').value);
+$('track').onclick = () => {
+  const r = $('track').getBoundingClientRect();
+  openMenu(cur.audio.map((a, i) => [i === audio ? 'check' : 'blank', `${trackName(a, i)}　${trackInfo(a)}`, () => changeAudio(i), i === audio]), { x: r.right - 220, y: r.top - 8, up: true });
+};
 $('force').onchange = restart;
 $('hevc').onchange = () => { store.set('hevc', $('hevc').checked); if (casting()) restart(); };
 $('lan').onchange = () => { store.set('lan', $('lan').value); if (casting()) restart(); };

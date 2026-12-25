@@ -45,6 +45,9 @@ test('全螢幕時字幕不被控制列蓋住', { skip: !chrome || typeof WebSoc
   // Windows 的硬體疊加層會蓋掉黑邊上的字幕，這層不能少（見 index.html 的 #veil）
   assert.ok(await run("(() => { const e = $('veil'), a = e.getBoundingClientRect(), b = v.getBoundingClientRect(), c = getComputedStyle(e); return parseFloat(c.backgroundColor.split(',')[3]) > 0 && c.opacity === '1' && a.width >= b.width && a.height >= b.height && !!(v.compareDocumentPosition(e) & 4); })()"), '影片上要有一層幾乎透明的遮罩');
 
+  // 選單在全螢幕裡要點得到
+  assert.ok(await run("(() => { openMenu([['check', '測試', () => {}]], { x: 300, y: 300 }); const b = $('menu').firstElementChild, r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.x + 5, r.y + 5); $('menu').hidePopover(); return b.contains(hit); })()"), '全螢幕時選單點不到');
+
   await run("showTip($('title')); 0");
   await sleep(3000); // 沒有移動滑鼠也要自動隱藏
   s = await state();

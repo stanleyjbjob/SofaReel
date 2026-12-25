@@ -11,9 +11,11 @@ const tmdbClient = require('./tmdb');
 const subsLib = require('./subs');
 
 const LANGS = { 'zh-tw': '繁體中文', 'zh-cn': '簡體中文', en: '英文', ja: '日文', ko: '韓文' };
+// 音軌偏好可選的語言；orig 是影片的原始語言（由 TMDB 得知）
+const AUDIO_LANGS = ['orig', 'zh', 'yue', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'it', 'th'];
 const TAG = { 'zh-tw': 'zh-TW', 'zh-cn': 'zh-CN' };
 const RETRY = 7 * 24 * 3600000; // 找不到時，隔多久才自動再查一次
-const DEFAULTS = { osKey: '', osAuto: true, osLangs: ['zh-tw', 'zh-cn', 'en'], tmdbKey: '', tmdbAuto: true, thumbs: true };
+const DEFAULTS = { osKey: '', osAuto: true, osLangs: ['zh-tw', 'zh-cn', 'en'], tmdbKey: '', tmdbAuto: true, thumbs: true, audioLangs: [] };
 
 module.exports = function library({ dir, version, grabFrame }) {
   const cfg = jsonFile(path.join(dir, 'settings.json'), DEFAULTS);
@@ -25,10 +27,11 @@ module.exports = function library({ dir, version, grabFrame }) {
 
   // ---------- 設定 ----------
   const mask = (k) => (k ? '••••' + k.slice(-4) : '');
-  const settings = () => ({ osKey: mask(cfg.data.osKey), osAuto: cfg.data.osAuto, osLangs: cfg.data.osLangs, tmdbKey: mask(cfg.data.tmdbKey), tmdbAuto: cfg.data.tmdbAuto, thumbs: cfg.data.thumbs, langs: LANGS });
+  const settings = () => ({ osKey: mask(cfg.data.osKey), osAuto: cfg.data.osAuto, osLangs: cfg.data.osLangs, tmdbKey: mask(cfg.data.tmdbKey), tmdbAuto: cfg.data.tmdbAuto, thumbs: cfg.data.thumbs, langs: LANGS, audioLangs: cfg.data.audioLangs, audioChoices: AUDIO_LANGS });
   async function setSettings(o) {
     for (const k of ['osAuto', 'tmdbAuto', 'thumbs']) if (typeof o[k] === 'boolean') cfg.data[k] = o[k];
     if (Array.isArray(o.osLangs)) { const l = [...new Set(o.osLangs.filter((x) => LANGS[x]))]; if (l.length) cfg.data.osLangs = l; }
+    if (Array.isArray(o.audioLangs)) cfg.data.audioLangs = [...new Set(o.audioLangs.filter((x) => AUDIO_LANGS.includes(x)))];
     // 金鑰先試用過才儲存；空字串代表移除
     if (typeof o.osKey === 'string') { const k = o.osKey.trim(); if (k) await os.test(k); cfg.data.osKey = k; db.data.noSubs = {}; }
     if (typeof o.tmdbKey === 'string') {
@@ -85,7 +88,7 @@ module.exports = function library({ dir, version, grabFrame }) {
   }
 
   // ---------- 封面與介紹 ----------
-  const pub = (file, m) => (m ? { file, state: m.state, cover: m.cover || null, title: m.title, original: m.original, year: m.year, runtime: m.runtime, genres: m.genres, overview: m.overview, season: m.season, episode: m.episode, episodeTitle: m.episodeTitle, type: m.type } : { file });
+  const pub = (file, m) => (m ? { file, state: m.state, lang: m.lang || '', cover: m.cover || null, title: m.title, original: m.original, year: m.year, runtime: m.runtime, genres: m.genres, overview: m.overview, season: m.season, episode: m.episode, episodeTitle: m.episodeTitle, type: m.type } : { file });
   async function thumb(file, k) {
     if (!cfg.data.thumbs) return null;
     const name = `t-${k}.jpg`, f = path.join(covers, name);
@@ -115,7 +118,11 @@ module.exports = function library({ dir, version, grabFrame }) {
   }
   async function metaInner(file, k) {
     const old = db.data.items[k];
-    if (old && old.state === 'ok') return pub(file, old);
+    if (old && old.state === 'ok') {
+      // 1.6.0 以前存的資料沒有原始語言，補抓一次
+      if (old.lang === undefined && cfg.data.tmdbKey) { try { return await apply(file, old.type, old.id, { manual: old.manual }); } catch { /* 連不上就先用舊的 */ } }
+      return pub(file, old);
+    }
     let state = 'none', error;
     const due = !old || (!old.manual && Date.now() - old.at > RETRY) || old.state === 'local';
     if (cfg.data.tmdbKey && cfg.data.tmdbAuto && due) {
@@ -134,6 +141,8 @@ module.exports = function library({ dir, version, grabFrame }) {
   return {
     settings, setSettings, subsSearch, subsDownload, subsAuto, fallbackDir, metaFetch,
     known: (files) => files.map((f) => pub(f, db.data.items[keyOf(f)])),
+    // 影集各集共用的識別名稱，用來沿用音軌語言
+    series: (file) => { const p = parse(file); return p.tv && p.title ? norm(p.title) : null; },
     parse: (file) => { const p = parse(file); return { title: p.title, tv: p.tv, year: p.year }; },
     metaSearch: async (query, type) => tmdb.search(type === 'tv' ? 'tv' : 'movie', query),
     async metaSet(file, type, id) {

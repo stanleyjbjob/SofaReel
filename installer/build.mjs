@@ -62,7 +62,7 @@ run('unzip', ['-qojd', dist, fetchFile(FFMPEG), '*/bin/ffmpeg.exe', '*/bin/ffpro
 run('unzip', ['-qojd', path.join(dist, 'licenses'), path.join(cache, FFMPEG.file), '*/LICENSE']);
 fs.renameSync(path.join(dist, 'licenses', 'LICENSE'), path.join(dist, 'licenses', 'FFmpeg-GPLv3.txt'));
 for (const f of ['server.js', 'subs.js', 'updater.js', 'net.js', 'naming.js', 'opensubs.js', 'tmdb.js', 'jsonfile.js', 'library.js', 'package.json']) fs.copyFileSync(path.join(root, f), path.join(dist, 'app', f));
-for (const f of ['index.html', 'app.js', 'hls.min.js']) fs.copyFileSync(path.join(root, 'public', f), path.join(dist, 'app/public', f));
+for (const f of ['index.html', 'app.js', 'audio.js', 'hls.min.js']) fs.copyFileSync(path.join(root, 'public', f), path.join(dist, 'app/public', f));
 fs.copyFileSync(path.join(root, 'public/hls.LICENSE.txt'), path.join(dist, 'licenses/hls.js.txt'));
 fs.copyFileSync(path.join(here, 'licenses/Node.txt'), path.join(dist, 'licenses/Node.txt'));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(dist, 'licenses/SofaReel.txt'));
