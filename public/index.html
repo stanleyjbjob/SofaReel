@@ -91,6 +91,16 @@ dialog a{color:var(--beam)}
 #tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;border-radius:7px 7px 0 0;color:var(--dim);font-weight:600;padding:9px 4px}
 #tabs button:hover{color:var(--ink)}
 #tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--beam)}
+.star{background:none;border:0;width:34px;height:34px;padding:0;flex:none;display:grid;place-content:center;color:var(--dim)}
+.star:hover{color:var(--beam);background:var(--panel)}
+.star[aria-pressed=true]{color:var(--beam)}
+.star svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.star[aria-pressed=true] svg{fill:currentColor}
+#list .row_{display:flex;align-items:center;border-radius:7px}
+#list .row_:hover{background:var(--raise)}
+#list .row_ .dir{flex:1;min-width:0}
+#list .row_ .star{width:34px;height:34px;padding:0;display:grid;opacity:0}
+#list .row_:hover .star,#list .star:focus-visible,#list .star[aria-pressed=true]{opacity:1}
 #histbar{display:flex;align-items:center;gap:10px;padding:10px 12px 8px 16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--dim)}
 #histbar span{flex:1}
 #histbar button{padding:4px 10px}
@@ -100,6 +110,8 @@ dialog a{color:var(--beam)}
 #list .hist .open{flex:1;min-width:0;display:block;padding-right:4px}
 #list .hist .n{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #list .hist small{display:block;margin-top:2px;white-space:normal}
+#list .hist .path_{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
+#list .hist .star{width:34px;height:34px;padding:0;display:grid;margin-right:4px}
 #list .hist .del{width:34px;height:34px;padding:0;flex:none;display:grid;place-content:center;color:var(--dim);margin-right:4px}
 #list .hist .del:hover{color:var(--bad);background:var(--panel)}
 .del svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -127,9 +139,10 @@ body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;borde
 <aside id="files" aria-label="選擇影片">
   <div id="tabs" role="tablist" aria-label="左側清單">
     <button id="tabf" role="tab" aria-controls="list" aria-selected="true">資料夾</button>
+    <button id="tabstar" role="tab" aria-controls="list" aria-selected="false">收藏</button>
     <button id="tabh" role="tab" aria-controls="list" aria-selected="false">歷史紀錄</button>
   </div>
-  <div id="path"><button id="home">首頁</button><button id="up">上一層</button><span id="dir"></span></div>
+  <div id="path"><button id="home">首頁</button><button id="up">上一層</button><span id="dir"></span><button id="favdir" class="star" aria-pressed="false" hidden></button></div>
   <div id="histbar" hidden><span id="histn"></span><button id="histclear">全部清除</button></div>
   <div id="list" role="tabpanel"></div>
   <div id="upbar" hidden><b></b><button id="upview">查看更新</button></div>

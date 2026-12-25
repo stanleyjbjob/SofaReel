@@ -56,22 +56,25 @@ const history_ = () => store.get('recent', []);
 // 剩不到 5%（最多 3 分鐘，通常是片尾名單）就算看完，下次從頭播
 const watched = (t, d) => t > d - Math.min(180, d * 0.05);
 const inHistory = (key) => history_().some((r) => r.key === key);
+const TABS = { files: 'tabf', fav: 'tabstar', history: 'tabh' };
 let tab = 'files';
 function showTab(t) {
   tab = t;
   showTabState();
-  if (t === 'history') renderHistory(); else browse(store.get('dir', ''));
+  if (t === 'history') renderHistory();
+  else if (t === 'fav') renderFavs();
+  else browse(store.get('dir', '')).then((ok) => { if (!ok && tab === 'files') browse(''); }); // 上次的資料夾不在了就回首頁
 }
 function showTabState() {
   const t = tab;
-  $('tabf').setAttribute('aria-selected', t === 'files'); $('tabh').setAttribute('aria-selected', t === 'history');
+  for (const k in TABS) $(TABS[k]).setAttribute('aria-selected', t === k);
   $('path').hidden = t !== 'files'; $('histbar').hidden = t !== 'history';
 }
-$('tabf').onclick = () => showTab('files');
-$('tabh').onclick = () => showTab('history');
+for (const k in TABS) $(TABS[k]).onclick = () => showTab(k);
 $('tabs').onkeydown = (e) => {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-  e.stopPropagation(); showTab(tab === 'files' ? 'history' : 'files'); $(tab === 'files' ? 'tabf' : 'tabh').focus();
+  const ks = Object.keys(TABS), n = ks.length;
+  e.stopPropagation(); showTab(ks[(ks.indexOf(tab) + (e.key === 'ArrowRight' ? 1 : n - 1)) % n]); $(TABS[tab]).focus();
 };
 function whenText(at) {
   if (!at) return '';
@@ -115,10 +118,48 @@ $('histclear').onclick = async () => {
   if (await askBox('清除全部歷史紀錄？', `會刪除 ${rs.length} 部影片的觀看位置和字幕設定，無法復原。影片檔案不會被刪除。`, '全部清除')) { forget(rs); renderHistory(); }
 };
 
+// ---------- 收藏資料夾 ----------
+const favs = () => store.get('favs', []);
+const isFav = (p) => favs().some((f) => f.path === p);
+function toggleFav(p) { store.set('favs', isFav(p) ? favs().filter((f) => f.path !== p) : [...favs(), { path: p, name: p.split(/[\\/]/).filter(Boolean).pop() || p }]); }
+function starState(b, p) {
+  const on = isFav(p);
+  b.setAttribute('aria-pressed', on);
+  b.title = on ? '取消收藏' : '收藏這個資料夾';
+  b.setAttribute('aria-label', b.title);
+}
+function starButton(b, p, after) {
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500l2.600 5.400 5.900.800-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900L3.500 9.700l5.900-.800z"/></svg>';
+  b.classList.add('star');
+  starState(b, p);
+  b.onclick = () => { toggleFav(p); starState(b, p); if (after) after(); };
+  return b;
+}
+function renderFavs() {
+  const fs = favs(), list = $('list');
+  if (!fs.length) { list.innerHTML = '<div class="empty">還沒有收藏。在「資料夾」分頁按星號，就能把常用的影片資料夾放在這裡。</div>'; return; }
+  list.replaceChildren(...fs.map((f, i) => {
+    const row = document.createElement('div');
+    row.className = 'hist';
+    const b = button({ name: f.name }, '\u200e' + f.path);
+    b.className = 'open'; b.title = f.path; b.lastChild.className = 'path_';
+    b.onclick = async () => {
+      tab = 'files'; showTabState();
+      if (!(await browse(f.path)) && tab === 'files') showTab('fav'); // 例如外接硬碟沒接上，收藏先留著
+    };
+    row.append(b, starButton(document.createElement('button'), f.path, () => {
+      renderFavs();
+      const next = list.querySelectorAll('.star'); (next[Math.min(i, next.length - 1)] || $('tabstar')).focus();
+    }));
+    return row;
+  }));
+}
+
+// 成功回傳 true
 async function browse(dir) {
   try {
     const r = await api('browse', { dir });
-    if (tab !== 'files') return;
+    if (tab !== 'files') return true;
     store.set('dir', r.dir);
     parentDir = r.parent;
     $('up').disabled = r.parent === null;
@@ -126,18 +167,22 @@ async function browse(dir) {
     $('dir').textContent = '\u200e' + (r.dir || '這台電腦');
     $('dir').title = r.dir;
     const list = $('list');
-    $('home').hidden = !r.dir; $('up').hidden = !r.dir;
+    $('home').hidden = !r.dir; $('up').hidden = !r.dir; $('favdir').hidden = !r.dir;
+    if (r.dir) starButton($('favdir'), r.dir, () => { for (const s of list.querySelectorAll('.star')) starState(s, s.dataset.path); });
     list.replaceChildren(...r.entries.map((e) => {
       const b = button(e, e.dir ? '›' : e.size ? (e.size > 1e9 ? (e.size / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(e.size / 1e6)) + ' MB') : '');
       if (e.dir) b.className = 'dir'; else { b.dataset.file = e.path; b.setAttribute('aria-current', !!cur && cur.file === e.path); }
       b.onclick = () => (e.dir ? browse(e.path) : openFile(e.path));
-      return b;
+      if (!e.dir) return b;
+      const row = document.createElement('div'); row.className = 'row_';
+      const s = document.createElement('button'); s.dataset.path = e.path;
+      row.append(b, starButton(s, e.path));
+      return row;
     }));
     if (!r.entries.length) list.innerHTML = '<div class="empty">這個資料夾沒有影片</div>';
     list.scrollTop = 0;
-  } catch (e) {
-    if (dir) { toast(e.message); if (!$('list').children.length) browse(''); } else toast(e.message);
-  }
+    return true;
+  } catch (e) { toast(dir ? `${e.message}：${dir}` : e.message); return false; }
 }
 $('up').onclick = () => browse(parentDir);
 $('home').onclick = () => browse('');
