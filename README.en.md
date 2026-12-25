@@ -1,0 +1,52 @@
+# SofaReel
+
+[繁體中文](README.md)
+
+Pick a video on your Windows PC, load subtitles, and watch it on your TV through Chromecast or Google TV.
+
+![SofaReel screenshot](docs/screenshot.png)
+
+## Features
+
+- **Cast to TV**: works with Google Cast devices, and keeps playing after you close the window
+- **Subtitles**: SRT, VTT, ASS/SSA and text tracks embedded in MKV, with automatic detection of UTF-8, Big5, GB18030, EUC-KR and Shift_JIS
+- **Dual subtitles**: show two tracks at once, each with its own timing offset
+- **Plays almost anything**: compatible files are sent as is, MKV is remuxed without quality loss, and the rest is transcoded on the fly with full seeking (NVIDIA, Intel and AMD encoders are used when available)
+- **One-click updates**: downloads are checked against a SHA-256 hash before installing
+
+The user interface is currently in Traditional Chinese only. Translations are welcome.
+
+## Install
+
+1. Download and run `SofaReel-Setup.exe` from [Releases](https://github.com/stanleyjbjob/SofaReel/releases/latest).
+2. If Windows SmartScreen appears, choose "More info", then "Run anyway". The installer is not code-signed yet.
+
+Requires 64-bit Windows 10 or later and Chrome or Edge. The PC and the TV must be on the same local network.
+
+## Known limitations
+
+- Image-based subtitles (PGS, VobSub) are not supported
+- HDR videos look washed out when they have to be transcoded
+
+## Privacy and security
+
+- Videos stay on your local network. Nothing is uploaded and there is no telemetry.
+- The app only contacts Google (for the Cast component) and GitHub (for update checks, which can be turned off).
+- The file browser only accepts connections from the PC itself. Devices on the network can only read the video and subtitles being cast, through random URLs.
+
+## Development
+
+```bash
+node server.js   # Node 18.15+, with ffmpeg and ffprobe on PATH
+npm test
+```
+
+To build the installer on Linux: `apt install nsis gcc-mingw-w64-x86-64 unzip`, then `npm ci && npm run build`. The output is in `build/`.
+
+To release: bump `version` in `package.json`, add a matching section to `CHANGELOG.md`, push to `main`, then run the Build workflow with "Publish a release" checked, or push a `vX.Y.Z` tag.
+
+## License
+
+[MIT](LICENSE). The installer also bundles FFmpeg (GPL v3), Node.js and hls.js; see [installer/licenses/README.txt](installer/licenses/README.txt).
+
+Chromecast, Google Cast and Google TV are trademarks of Google LLC. This project is not affiliated with Google.

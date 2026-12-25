@@ -1,0 +1,15 @@
+#pragma code_page(65001)
+1 ICON "app.ico"
+1 24 "launcher.manifest"
+1 VERSIONINFO
+FILEVERSION @VERSION4@
+PRODUCTVERSION @VERSION4@
+BEGIN
+  BLOCK "StringFileInfo" BEGIN BLOCK "040404B0" BEGIN
+    VALUE "FileDescription", "SofaReel 沙發放映室"
+    VALUE "ProductName", "SofaReel 沙發放映室"
+    VALUE "FileVersion", "@VERSION@"
+    VALUE "OriginalFilename", "SofaReel.exe"
+  END END
+  BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x0404, 1200 END
+END

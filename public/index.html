@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SofaReel 沙發放映室</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23151b1f'/><path d='M7 12l18-5v18L7 20z' fill='%23f0cf6d'/></svg>">
+<style>
+:root{color-scheme:dark;--bg:#0d1215;--panel:#151c20;--raise:#1f292e;--line:#2b373d;--ink:#e9eeec;--dim:#9babad;--beam:#f0cf6d;--bad:#ff9a86;--sub-size:1;--sub-color:#fff}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans TC","Microsoft JhengHei UI","PingFang TC",system-ui,sans-serif;display:grid;grid-template-columns:300px minmax(0,1fr) 300px;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--dim)}
+:focus-visible{outline:2px solid var(--beam);outline-offset:2px}
+select{width:100%;background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:7px 8px}
+aside{background:var(--panel);display:flex;flex-direction:column;min-height:0;min-width:0}
+#files{border-right:1px solid var(--line)}
+#opts{border-left:1px solid var(--line);overflow-y:auto;padding:16px;gap:22px}
+h2{font-size:15px;font-weight:700;margin:0 0 10px}
+#path{padding:14px 16px 10px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center}
+#path span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left;color:var(--dim);font-size:13px;flex:1}
+#list{overflow-y:auto;flex:1;padding:6px}
+#list button{display:flex;gap:9px;width:100%;text-align:left;background:none;border:0;padding:8px 10px;align-items:baseline}
+#list button:hover{background:var(--raise)}
+#list button[aria-current=true]{background:var(--raise);box-shadow:inset 3px 0 var(--beam)}
+#list .n{flex:1;min-width:0;overflow-wrap:anywhere}
+#list .dir .n{font-weight:600}
+#list small{color:var(--dim);white-space:nowrap}
+.empty{color:var(--dim);padding:14px 10px}
+main{display:flex;flex-direction:column;min-width:0;min-height:0;background:#000}
+#stage{position:relative;flex:1;min-height:0;container-type:size;overflow:hidden}
+video{width:100%;height:100%;display:block;background:#000}
+#subs{position:absolute;left:4%;right:4%;bottom:5%;text-align:center;pointer-events:none;white-space:pre-line;font-weight:600;line-height:1.35;color:var(--sub-color);font-size:calc(5.2cqh*var(--sub-size));text-shadow:0 0 .12em #000,.05em .05em .06em #000,-.05em -.05em .06em #000,.05em -.05em .06em #000,-.05em .05em .06em #000}
+#cover{position:absolute;inset:0;background:var(--bg);display:grid;place-content:center;justify-items:center;text-align:center;padding:24px;gap:14px}
+#cover p{margin:0;max-width:34em}
+#cover .t{font-size:22px;font-weight:700}
+#cover .d{color:var(--dim);white-space:pre-line}
+#cover progress{width:280px;accent-color:var(--beam)}
+#cover.cast{background:conic-gradient(from -60deg at 50% 118%,var(--bg) 8deg,#2c2a1c 34deg,#4a4327 60deg,#2c2a1c 86deg,var(--bg) 112deg,var(--bg) 360deg)}
+#bar{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px 12px;color:var(--ink)}
+#stagewrap{flex:1;min-height:0;display:flex;flex-direction:column}
+#stagewrap:fullscreen #bar{position:absolute;left:0;right:0;bottom:0;transition:opacity .2s;background:#151c20e6}
+#stagewrap:fullscreen.idle #bar{opacity:0}
+#stagewrap:fullscreen.idle{cursor:none}
+#seek{width:100%;accent-color:var(--beam);margin:0 0 8px;display:block;height:18px}
+.row{display:flex;gap:10px;align-items:center}
+#time{font-variant-numeric:tabular-nums;color:var(--dim);white-space:nowrap}
+#title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+#vol{width:90px;accent-color:var(--beam)}
+#cast{background:var(--beam);color:#201b08;border-color:var(--beam);font-weight:700;white-space:nowrap}
+#cast.on{background:none;color:var(--beam)}
+#play{min-width:64px}
+.field{display:grid;gap:5px;margin-top:10px}
+.field>span,.check{color:var(--dim);font-size:13px}
+.step{display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center;text-align:center;font-variant-numeric:tabular-nums}
+.step input{width:100%;text-align:center;background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:6px}
+.check{display:flex;gap:8px;align-items:flex-start;margin-top:10px;cursor:pointer}
+.check input{accent-color:var(--beam);margin-top:4px}
+input[type=range]{accent-color:var(--beam);width:100%}
+.colors{display:flex;gap:8px}
+.colors button{width:32px;height:32px;padding:0;border-radius:50%}
+.colors button[aria-pressed=true]{outline:2px solid var(--beam);outline-offset:3px}
+.note{font-size:13px;color:var(--dim);margin:8px 0 0}
+#msg{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#331c18;border:1px solid var(--bad);color:#ffe3dc;padding:12px 16px;border-radius:9px;max-width:min(560px,90vw);white-space:pre-line;display:flex;gap:14px;align-items:flex-start;z-index:5}
+@media(max-width:1050px){body{grid-template-columns:230px minmax(0,1fr) 250px}}
+@media(max-width:780px){body{display:block;overflow:auto}main{height:62vh}#files{height:300px}aside{border:0!important}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#upbar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--line);background:#2c2a1c}
+#upbar b{flex:1}
+#upbar button,#upgo{background:var(--beam);color:#201b08;border-color:var(--beam);font-weight:700}
+#upnotes{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;background:var(--bg);border-radius:8px;padding:12px 14px;margin:14px 0;color:#c4cfd0}
+#updlg progress{width:100%;accent-color:var(--beam)}
+dialog a{color:var(--beam)}
+#status{flex:1 0 100%;margin:0;display:grid;grid-template-columns:auto 1fr;gap:0 8px;align-items:center;font-size:14px;padding:2px 4px}
+#status i{width:10px;height:10px;border-radius:50%;background:var(--dim)}
+#status.on i{background:#6fd08c}#status.tv i{background:var(--beam)}#status.off i{background:var(--bad)}
+#status span{grid-column:2;color:var(--dim);font-size:13px}
+#files footer button{white-space:nowrap;padding:6px 4px}
+#files footer{display:flex;flex-wrap:wrap;gap:8px;padding:10px;border-top:1px solid var(--line)}
+#files footer button{flex:1}
+#list h3{font-size:13px;color:var(--dim);margin:12px 10px 4px;font-weight:600}
+#list .resume{height:3px;background:var(--line);border-radius:2px;margin-top:5px;overflow:hidden}
+#list .resume i{display:block;height:100%;background:var(--beam)}
+summary{cursor:pointer;padding:2px 0}
+summary:hover{color:var(--beam)}
+summary h2{display:inline;margin:0}
+.sub{margin-top:12px;font-size:13px;color:var(--dim)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:16px;text-align:left;counter-reset:s;max-width:25em}
+.steps li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;gap:0 12px;align-items:start}
+.steps li::before{content:counter(s);grid-row:span 2;width:34px;height:34px;border-radius:50%;display:grid;place-content:center;background:var(--beam);color:#201b08;font-weight:700}
+.steps span{color:var(--dim);font-size:14px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(620px,92vw);max-height:86vh;padding:22px 24px}
+dialog::backdrop{background:#000a}
+dialog h2{font-size:20px}
+dialog dt{font-weight:700;margin-top:14px}
+dialog dd{margin:3px 0 0;color:#c4cfd0}
+dialog .row{margin-top:20px;flex-wrap:wrap}
+kbd{background:var(--raise);border:1px solid var(--line);border-radius:4px;padding:0 6px;font:inherit;font-size:13px}
+body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;border:3px dashed var(--beam);border-radius:14px;display:grid;place-content:center;font-size:26px;font-weight:700;background:#0d1215d9;z-index:9}
+</style>
+</head>
+<body>
+<aside id="files" aria-label="選擇影片">
+  <div id="path"><button id="home">首頁</button><button id="up">上一層</button><span id="dir"></span></div>
+  <div id="list"></div>
+  <div id="upbar" hidden><b></b><button id="upview">查看更新</button></div>
+  <footer>
+    <p id="status" role="status"><i></i><b>啟動中…</b><span></span></p>
+    <button id="restart">重新啟動</button><button id="quit">結束程式</button><button id="helpb">使用說明</button>
+  </footer>
+</aside>
+<main>
+  <div id="stagewrap">
+    <div id="stage">
+      <video id="v" playsinline></video>
+      <div id="subs"></div>
+      <div id="cover"><p class="t">三個步驟，在電視上看電影</p><p class="d" hidden></p>
+        <ol class="steps" id="steps">
+          <li><b>從左邊選影片</b><span>同資料夾的字幕會自動帶入。</span></li>
+          <li><b>檢查字幕</b><span>不對的話在右邊更換，或把字幕檔拖進來。</span></li>
+          <li><b>按「投影到電視」</b><span>選擇你的 Chromecast 或 Google TV。</span></li>
+        </ol><progress max="1" hidden></progress><button hidden></button></div>
+    </div>
+    <div id="bar">
+      <input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="播放位置" disabled>
+      <div class="row">
+        <button id="play" disabled>播放</button>
+        <button id="back" aria-label="倒退 10 秒">−10 秒</button>
+        <button id="fwd" aria-label="快轉 10 秒">+10 秒</button>
+        <span id="time">0:00 / 0:00</span>
+        <span id="title"></span>
+        <input id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="音量">
+        <button id="full">全螢幕</button>
+        <button id="cast">投影到電視</button>
+      </div>
+    </div>
+  </div>
+</main>
+<aside id="opts" aria-label="字幕與投影設定">
+  <section id="s0"><h2>主字幕</h2></section>
+  <details id="d1"><summary><h2>同時顯示第二字幕</h2></summary><section id="s1"><h2 hidden>第二字幕</h2></section></details>
+  <section>
+    <button id="addsub">載入其他字幕檔…</button>
+    <input id="subfile" type="file" accept=".srt,.ass,.ssa,.vtt" hidden>
+  </section>
+  <section>
+    <h2>字幕外觀</h2>
+    <label class="field"><span>大小 <b id="sizev"></b></span><input id="size" type="range" min="0.6" max="2" step="0.1"></label>
+    <div class="field"><span>顏色</span><div class="colors" id="colors"></div></div>
+  </section>
+  <details id="adv">
+    <summary><h2>進階設定</h2></summary>
+    <label class="field"><span>音軌</span><select id="audio"></select></label>
+    <label class="field"><span>給電視的網路位址（連不上時才需要換）</span><select id="lan"></select></label>
+    <label class="check"><input type="checkbox" id="hevc"><span>電視支援 HEVC（播不出來就取消勾選）</span></label>
+    <label class="check"><input type="checkbox" id="force"><span>一律即時轉碼（相容性最高，畫質略降）</span></label>
+    <p class="note" id="how"></p>
+  </details>
+</aside>
+<dialog id="help" aria-labelledby="helpt">
+  <h2 id="helpt">使用說明</h2>
+  <dl>
+    <dt>找不到電視</dt><dd>電腦和電視要連到同一個 Wi-Fi 或分享器，公司或飯店的訪客網路通常不行。有開 VPN 請先關閉。</dd>
+    <dt>電視顯示連不到電腦</dt><dd>重新執行一次安裝程式，會修復防火牆設定。還是不行，就到右邊「進階設定」換一個網路位址。</dd>
+    <dt>字幕是亂碼</dt><dd>點字幕下方的「字幕是亂碼？」，改選其他編碼。</dd>
+    <dt>字幕太快或太慢</dt><dd>用時間微調的 − 和 +，或按 <kbd>G</kbd> 提前、<kbd>H</kbd> 延後 0.1 秒。</dd>
+    <dt>怎麼開啟、關閉、重新啟動</dt><dd>開啟：點桌面的「沙發放映室」。關閉：關掉這個視窗，或按左下角「結束程式」。執行時 Windows 右下角會有圖示（可能收在 ^ 裡），在上面按右鍵也能開啟、重新啟動或結束。</dd>
+    <dt>投影時可以關掉這個視窗嗎</dt><dd>可以，電視會繼續播，但電腦不能關機。要再控制時，點右下角圖示或桌面圖示。</dd>
+    <dt>快速鍵</dt><dd><kbd>空白鍵</kbd> 播放或暫停　<kbd>←</kbd> <kbd>→</kbd> 跳 10 秒　<kbd>F</kbd> 全螢幕</dd>
+  </dl>
+  <dl><dt id="ver"></dt><dd><button id="upcheck">檢查更新</button> <span id="upmsg" role="status"></span>
+    <label class="check"><input type="checkbox" id="upauto"><span>每天自動檢查更新（只會連到 GitHub 查詢版本）</span></label></dd></dl>
+  <div class="row"><button id="diag">複製診斷資訊</button><span class="note" id="diagn" style="flex:1;margin:0">求助時貼給提供程式的人</span><button id="helpx">關閉</button></div>
+</dialog>
+<dialog id="updlg" aria-labelledby="upt">
+  <h2 id="upt"></h2>
+  <div id="upnotes"></div>
+  <p id="upstate" role="status">更新時會關閉播放器，完成後自動重新開啟。Windows 詢問是否允許變更時，請按「是」。</p>
+  <progress id="upprog" max="1" hidden></progress>
+  <div class="row"><button id="upgo">立即更新</button><button id="uplater">稍後</button><button id="upskip">略過這一版</button><a id="uplink" target="_blank" rel="noopener">在 GitHub 查看</a></div>
+</dialog>
+<dialog id="ask" aria-labelledby="askt"><h2 id="askt"></h2><p>電視正在播放，會跟著停止。</p><div class="row"><button id="asky"></button><button id="askn">取消</button></div></dialog>
+<div id="msg" role="alert" hidden><span></span><button>關閉</button></div>
+<script src="/hls.min.js"></script>
+<script src="/app.js"></script>
+<script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1" async></script>
+</body>
+</html>
