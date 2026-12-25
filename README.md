@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" alt="">
+
 # SofaReel 沙發放映室
 
 [English](README.en.md)
