@@ -11,6 +11,8 @@ const crypto = require('crypto');
 const dgram = require('dgram');
 const { spawn } = require('child_process');
 const subs = require('./subs');
+const I18N = require('./public/i18n');
+const { t, paren, sep } = I18N;
 
 const { version: VERSION } = require('./package.json');
 const updater = require('./updater');
@@ -66,8 +68,8 @@ function run(bin, args, opts = {}) {
     let out = '', err = '';
     p.stdout.setEncoding('utf8').on('data', (d) => { out += d; if (opts.onOut) opts.onOut(d); });
     p.stderr.setEncoding('utf8').on('data', (d) => { err = (err + d).slice(-4000); });
-    p.on('error', (e) => reject(new Error(e.code === 'ENOENT' ? '找不到 FFmpeg，請重新安裝播放器' : e.message)));
-    p.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(err.trim().split('\n').slice(-3).join('\n') || `FFmpeg 結束代碼 ${code}`))));
+    p.on('error', (e) => reject(new Error(e.code === 'ENOENT' ? t('找不到 FFmpeg，請重新安裝播放器') : e.message)));
+    p.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(err.trim().split('\n').slice(-3).join('\n') || t('FFmpeg 結束代碼 {code}', { code })))));
     if (opts.onStart) opts.onStart(p);
   });
 }
@@ -103,8 +105,8 @@ async function probe(file) {
   if (probeCache.has(key)) return probeCache.get(key);
   const j = JSON.parse(await run(FFPROBE, ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', file]));
   const v = j.streams.find((s) => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
-  if (!v) throw new Error('這個檔案裡沒有影像');
-  const label = (s, i) => [s.tags && s.tags.title, s.tags && s.tags.language !== 'und' && s.tags.language].filter(Boolean).join('・') || `第 ${i + 1} 軌`;
+  if (!v) throw new Error(t('這個檔案裡沒有影像'));
+  const label = (s, i) => [s.tags && s.tags.title, s.tags && s.tags.language !== 'und' && s.tags.language].filter(Boolean).join(sep()) || t('第 {n} 軌', { n: i + 1 });
   const info = {
     key: crypto.createHash('sha1').update(key).digest('hex').slice(0, 16),
     file, ext: path.extname(file).toLowerCase(),
@@ -123,17 +125,17 @@ function plan(info, { audio = 0, hevc = true, burn = false, force = false }) {
   const v = info.video, a = info.audio[audio];
   const bit8 = /^yuvj?420p$/.test(v.pixFmt);
   const bit10 = v.pixFmt === 'yuv420p10le';
-  if (force) return { mode: 'hls', why: '使用者指定轉碼' };
-  if (burn) return { mode: 'hls', why: '把 ASS 特效畫進影像' };
+  if (force) return { mode: 'hls', why: t('使用者指定轉碼') };
+  if (burn) return { mode: 'hls', why: t('把 ASS 特效畫進影像') };
   const isMp4 = ['.mp4', '.m4v', '.mov'].includes(info.ext), isWebm = info.ext === '.webm';
   if (isWebm && ['vp8', 'vp9'].includes(v.codec) && audio === 0 && (!a || ['opus', 'vorbis'].includes(a.codec))) return { mode: 'direct', type: 'video/webm' };
   const videoOk = (v.codec === 'h264' && bit8) || (v.codec === 'hevc' && (bit8 || bit10) && hevc);
-  if (!videoOk) return { mode: 'hls', why: `影像格式 ${v.codec}${bit10 ? ' 10-bit' : ''} 需要轉碼` };
+  if (!videoOk) return { mode: 'hls', why: t('影像格式 {codec} 需要轉碼', { codec: v.codec + (bit10 ? ' 10-bit' : '') }) };
   // 這些舊容器沒有可靠的時間戳，只換容器容易影音不同步
-  if (['.avi', '.divx', '.wmv', '.asf', '.rm', '.rmvb', '.mpg', '.mpeg', '.vob'].includes(info.ext)) return { mode: 'hls', why: `${info.ext.slice(1).toUpperCase()} 容器需要轉碼` };
+  if (['.avi', '.divx', '.wmv', '.asf', '.rm', '.rmvb', '.mpg', '.mpeg', '.vob'].includes(info.ext)) return { mode: 'hls', why: t('{ext} 容器需要轉碼', { ext: info.ext.slice(1).toUpperCase() }) };
   const audioOk = !a || (a.codec === 'aac' && a.channels <= 2) || a.codec === 'mp3';
   if (isMp4 && audioOk && audio === 0) return { mode: 'direct', type: 'video/mp4' };
-  return { mode: 'remux', audioOk, type: 'video/mp4', why: isMp4 ? '音軌需要轉換' : `${info.ext.slice(1).toUpperCase()} 需要換成 MP4 容器` };
+  return { mode: 'remux', audioOk, type: 'video/mp4', why: isMp4 ? t('音軌需要轉換') : t('{ext} 需要換成 MP4 容器', { ext: info.ext.slice(1).toUpperCase() }) };
 }
 
 // ---------- 換容器（影像不重新壓縮） ----------
@@ -147,7 +149,7 @@ async function startRemux(info, audio, audioOk) {
   for (const [k, r] of others.slice(1)) await dropRemux(k, r);
   for (const [k, r] of others) if (!r.done) await dropRemux(k, r);
   const st = await fsp.statfs(CACHE);
-  if (st.bavail * st.bsize < info.size * 1.05) throw new Error(`暫存磁碟空間不足，需要約 ${(info.size / 1e9).toFixed(1)} GB（${CACHE}）`);
+  if (st.bavail * st.bsize < info.size * 1.05) throw new Error(t('暫存磁碟空間不足，需要約 {size} GB（{dir}）', { size: (info.size / 1e9).toFixed(1), dir: CACHE }));
   const file = path.join(CACHE, `${id}.mp4`);
   const job = { file, progress: 0, done: false, error: null, proc: null, used: Date.now() };
   remuxes.set(id, job);
@@ -241,7 +243,7 @@ class HlsSession {
       if (code === 0) { this.ended = true; return; }
       console.error('[轉碼失敗]', err.trim());
       if (encoder !== 'libx264' && this.fails === 0) { encoder = 'libx264'; this.fails++; console.error('改用 CPU 轉碼重試'); return; }
-      this.error = err.trim().split('\n').slice(-2).join('\n') || `FFmpeg 結束代碼 ${code}`;
+      this.error = err.trim().split('\n').slice(-2).join('\n') || t('FFmpeg 結束代碼 {code}', { code });
     });
   }
   async prune(i) {
@@ -327,7 +329,7 @@ async function subBuffer(file, id) {
   if (m) {
     const info = await probe(file);
     const s = info.subtitles.find((x) => x.index === +m[1]);
-    if (!s || !s.text) throw new Error('這軌字幕是圖片格式，無法讀取');
+    if (!s || !s.text) throw new Error(t('這軌字幕是圖片格式，無法讀取'));
     const key = info.key + ':' + s.index;
     if (!extracted.has(key)) {
       const isAss = ['ass', 'ssa'].includes(s.codec);
@@ -341,10 +343,10 @@ async function subBuffer(file, id) {
   if (uploads.has(id)) return uploads.get(id).buf;
   if (id.startsWith('file:')) {
     const f = id.slice(5);
-    if (!SUB_EXT.has(path.extname(f).toLowerCase())) throw new Error('不支援的字幕格式');
+    if (!SUB_EXT.has(path.extname(f).toLowerCase())) throw new Error(t('不支援的字幕格式'));
     return fsp.readFile(f);
   }
-  throw new Error('找不到字幕');
+  throw new Error(t('找不到字幕'));
 }
 async function loadSub(file, id, enc) {
   const d = subs.decode(await subBuffer(file, id), enc);
@@ -458,7 +460,7 @@ const api = {
         if (ok) drives.push({ name: `${c}:`, path: `${c}:\\`, dir: true });
       }
       const h = os.homedir();
-      const quick = [['下載', 'Downloads'], ['影片', 'Videos'], ['桌面', 'Desktop']].map(([n, p]) => ({ name: n, path: path.join(h, p), dir: true })).filter((q) => fs.existsSync(q.path));
+      const quick = [[t('下載'), 'Downloads'], [t('影片'), 'Videos'], [t('桌面'), 'Desktop']].map(([n, p]) => ({ name: n, path: path.join(h, p), dir: true })).filter((q) => fs.existsSync(q.path));
       return { dir: '', parent: null, entries: [...quick, ...drives] };
     }
     dir = path.resolve(dir);
@@ -472,7 +474,7 @@ const api = {
       file, name: path.basename(file), key: info.key, duration: info.duration, video: info.video, audio: info.audio, series: lib.series(file),
       subs: [
         ...(await listSubs(file)),
-        ...info.subtitles.map((s) => ({ id: `embed:${s.index}`, label: `內嵌：${s.label}（${s.codec}）`, ass: ['ass', 'ssa'].includes(s.codec), disabled: !s.text })),
+        ...info.subtitles.map((s) => ({ id: `embed:${s.index}`, label: t('內嵌：{name}（{codec}）', { name: s.label, codec: s.codec }), ass: ['ass', 'ssa'].includes(s.codec), disabled: !s.text })),
       ],
     };
   },
@@ -483,12 +485,12 @@ const api = {
     const p = plan(info, { audio, hevc, force, burn: !!burn });
     if (p.mode === 'direct') return { mode: 'direct', type: p.type, token: publish({ kind: 'file', file, type: p.type }), name: 'video' + info.ext };
     if (p.mode === 'remux') return { mode: 'remux', why: p.why, job: await startRemux(info, audio, p.audioOk) };
-    if (!info.duration) throw new Error('讀不到影片長度，無法轉碼');
+    if (!info.duration) throw new Error(t('讀不到影片長度，無法轉碼'));
     const opts = { audio };
     const s = new HlsSession(info, opts);
     if (burn) {
       const sub = await loadSub(file, burn.id, burn.enc);
-      if (sub.format !== 'ass') throw new Error('只有 ASS/SSA 字幕能保留特效');
+      if (sub.format !== 'ass') throw new Error(t('只有 ASS/SSA 字幕能保留特效'));
       await fsp.writeFile(path.join(s.dir, 'burn.ass'), sub.text, 'utf8');
       opts.burnFile = true;
       opts.burnOffset = burn.offset || 0;
@@ -498,7 +500,7 @@ const api = {
 
   async job({ id }) {
     const r = remuxes.get(id);
-    if (!r) throw new Error('轉換工作已取消');
+    if (!r) throw new Error(t('轉換工作已取消'));
     if (r.error) throw new Error(r.error);
     if (!r.done) return { progress: r.progress };
     r.used = Date.now();
@@ -521,7 +523,7 @@ const api = {
     return { token: publish({ kind: 'vtt', body: subs.toVtt(m) }), name: 'sub.vtt' };
   },
   async upload({ name, data }) {
-    if (!SUB_EXT.has(path.extname(name).toLowerCase())) throw new Error('只支援 SRT、ASS、SSA、VTT 字幕');
+    if (!SUB_EXT.has(path.extname(name).toLowerCase())) throw new Error(t('只支援 SRT、ASS、SSA、VTT 字幕'));
     const id = 'up:' + crypto.randomBytes(6).toString('hex');
     uploads.set(id, { name, buf: Buffer.from(data, 'base64') });
     return { id, label: name, ass: /\.(ass|ssa)$/i.test(name) };
@@ -531,7 +533,7 @@ const api = {
   async handoff({ file }) { const id = crypto.randomBytes(9).toString('hex'); handoffs.set(id, file); return { id }; },
   async take({ id }) { const file = handoffs.get(id) || null; handoffs.delete(id); return { file }; },
   async quit() { setTimeout(shutdown, 100); return {}; },
-  async restart() { if (!PACKAGED) throw new Error('開發模式請自行重新執行'); tray('RESTART'); return {}; },
+  async restart() { if (!PACKAGED) throw new Error(t('開發模式請自行重新執行')); tray('RESTART'); return {}; },
   async updateCheck({ manual }) { return update.check(!!manual); },
   async updateStatus() { return update.status(); },
   async updateAuto({ on }) { return update.setAuto(!!on); },
@@ -551,7 +553,7 @@ const api = {
   async castCover({ file }) { const f = lib.coverOf(file); return f && fs.existsSync(f) ? { token: publish({ kind: 'img', file: f, type: 'image/jpeg' }), name: 'cover.jpg' } : {}; },
   // 在檔案總管顯示：影片會被選取，資料夾會直接打開。只顯示，不執行檔案
   async reveal({ path: p }) {
-    if (typeof p !== 'string' || !path.isAbsolute(p) || /[\r\n]/.test(p)) throw new Error('路徑不正確');
+    if (typeof p !== 'string' || !path.isAbsolute(p) || /[\r\n]/.test(p)) throw new Error(t('路徑不正確'));
     const st = await fsp.stat(p);
     if (!PACKAGED) return { opened: false };
     tray((st.isDirectory() ? 'EXPLORE ' : 'REVEAL ') + path.normalize(p));
@@ -563,10 +565,10 @@ const api = {
     const lan = await lanInfo();
     const log = await fsp.readFile(LOG, 'utf8').catch(() => '');
     return { text: [
-      `SofaReel 沙發放映室 ${VERSION}`, `系統：${os.type()} ${os.release()} ${os.arch()}，Node ${process.version}`,
-      `FFmpeg：${ffmpegOk ? '正常' : '找不到'}，轉碼器 ${encoder}`,
-      `位址：${lan.best}:${PORT}（${lan.list.map((x) => `${x.name} ${x.address}`).join('、')}）`,
-      `電視最後讀取：${lastTv ? new Date(lastTv).toLocaleString('zh-TW') : '從未'}`, '--- 最近記錄 ---', log.split('\n').slice(-40).join('\n'),
+      `SofaReel 沙發放映室 ${VERSION}`, `${t('系統：')}${os.type()} ${os.release()} ${os.arch()}, Node ${process.version}, ${I18N.lang}`,
+      `FFmpeg: ${ffmpegOk ? 'OK' : t('找不到')}, ${encoder}`,
+      `${t('位址：')}${lan.best}:${PORT} (${lan.list.map((x) => `${x.name} ${x.address}`).join(', ')})`,
+      `${t('電視最後讀取：')}${lastTv ? new Date(lastTv).toLocaleString(I18N.lang) : t('從未')}`, `--- ${t('最近記錄')} ---`, log.split('\n').slice(-40).join('\n'),
     ].join('\n') };
   },
   // 投影失敗時判斷：電視到底有沒有連進來過
@@ -583,7 +585,7 @@ async function readDir(dir) {
     if (isDir) out.push({ name: e.name, path: p, dir: true });
     else if (isFile && VIDEO_EXT.has(path.extname(e.name).toLowerCase())) out.push({ name: e.name, path: p, size: (await fsp.stat(p).catch(() => ({}))).size });
   }
-  const c = new Intl.Collator('zh-Hant', { numeric: true });
+  const c = new Intl.Collator(I18N.lang === 'zh-TW' ? 'zh-Hant' : I18N.lang, { numeric: true });
   return out.sort((a, b) => !!b.dir - !!a.dir || c.compare(a.name, b.name));
 }
 
@@ -591,6 +593,8 @@ async function readDir(dir) {
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/i18n.js': ['i18n.js', 'text/javascript; charset=utf-8'],
+  '/lang/en.js': ['lang/en.js', 'text/javascript; charset=utf-8'],
   '/audio.js': ['audio.js', 'text/javascript; charset=utf-8'],
   '/hls.min.js': ['hls.min.js', 'text/javascript; charset=utf-8'],
 };
@@ -655,7 +659,7 @@ function body(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let n = 0;
-    req.on('data', (d) => { n += d.length; if (n > 30e6) { reject(new Error('檔案太大')); req.destroy(); } else chunks.push(d); });
+    req.on('data', (d) => { n += d.length; if (n > 30e6) { reject(new Error(t('檔案太大'))); req.destroy(); } else chunks.push(d); });
     req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
@@ -666,10 +670,11 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname.startsWith('/m/')) return await serveMedia(req, res, url.pathname.slice(3).split('/'));
     // 介面與 API 能看到硬碟內容，只給本機用；檢查 Host 可擋掉 DNS rebinding
-    if (!isLocal(req) || !goodHost(req)) return send(res, 403, '只能從執行播放器的電腦開啟，請用 http://localhost:' + PORT);
+    if (!isLocal(req) || !goodHost(req)) return send(res, 403, t('只能從執行播放器的電腦開啟，請用 {url}', { url: 'http://localhost:' + PORT }));
     if (url.pathname.startsWith('/api/')) {
       const name = url.pathname.slice(5);
       if (req.method !== 'POST' || !Object.hasOwn(api, name) || !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 404, 'not found');
+      useLang(req.headers['x-lang']);
       try { return send(res, 200, JSON.stringify(await api[name](await body(req))), 'application/json; charset=utf-8'); }
       catch (e) { return send(res, 400, JSON.stringify({ error: friendly(e) }), 'application/json; charset=utf-8'); }
     }
@@ -695,9 +700,17 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, 500, e.message, undefined, { 'Access-Control-Allow-Origin': '*' }); else res.destroy();
   }
 });
+// 語言由網頁決定（使用者的設定或系統語言），右下角圖示跟著換
+function useLang(want) {
+  if (!I18N.NAMES[want] || want === shownLang) return;
+  I18N.lang = shownLang = want;
+  probeCache.clear(); // 音軌與字幕的名稱含有介面文字
+  tray('LANG ' + want);
+}
+let shownLang = null;
 function friendly(e) {
-  if (e.code === 'ENOENT') return '找不到檔案或資料夾';
-  if (e.code === 'EPERM' || e.code === 'EACCES') return '沒有權限讀取';
+  if (e.code === 'ENOENT') return t('找不到檔案或資料夾');
+  if (e.code === 'EPERM' || e.code === 'EACCES') return t('沒有權限讀取');
   return e.message;
 }
 

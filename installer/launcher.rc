@@ -6,8 +6,8 @@ FILEVERSION @VERSION4@
 PRODUCTVERSION @VERSION4@
 BEGIN
   BLOCK "StringFileInfo" BEGIN BLOCK "040404B0" BEGIN
-    VALUE "FileDescription", "SofaReel 沙發放映室"
-    VALUE "ProductName", "SofaReel 沙發放映室"
+    VALUE "FileDescription", "SofaReel"
+    VALUE "ProductName", "SofaReel"
     VALUE "FileVersion", "@VERSION@"
     VALUE "OriginalFilename", "SofaReel.exe"
   END END

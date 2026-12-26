@@ -56,9 +56,9 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::標籤 $GITHUB_REF_NAME 與 package.json 的 $version 不一致"; exit 1
           fi
-          # 取 CHANGELOG 中這一版的段落當作更新說明
-          awk -v v="$version" '/^## /{on=($2==v);next} on' CHANGELOG.md > notes.md
-          test -s notes.md || { echo "::error::CHANGELOG.md 沒有 $version 的說明"; exit 1; }
+          # 上次發布之後的每一版都放進更新說明，略過沒發布的版本也不會漏掉
+          last=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          node installer/notes.mjs CHANGELOG.md "$version" "$last" > notes.md
           (cd build && sha256sum -c SHA256SUMS.txt)
           gh release create "v$version" build/SofaReel-Setup.exe build/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "SofaReel $version" --notes-file notes.md

@@ -30,7 +30,7 @@ function fetchFile({ file, url, sha }) {
 
 fs.mkdirSync(cache, { recursive: true });
 fs.rmSync(dist, { recursive: true, force: true });
-for (const d of ['app/public', 'licenses']) fs.mkdirSync(path.join(dist, d), { recursive: true });
+for (const d of ['app/public/lang', 'licenses']) fs.mkdirSync(path.join(dist, d), { recursive: true });
 
 // 伺服器程式＝Node 換上圖示與版本資訊，並改成不開主控台視窗
 {
@@ -44,7 +44,7 @@ for (const d of ['app/public', 'licenses']) fs.mkdirSync(path.join(dist, d), { r
   const v = version.split('.').map(Number);
   vi.setFileVersion(...v, 0, 1033);
   vi.setProductVersion(...v, 0, 1033);
-  for (const l of vi.getAllLanguagesForStringValues()) vi.setStringValues(l, { ProductName: 'SofaReel 沙發放映室', FileDescription: 'SofaReel 沙發放映室（播放伺服器）', InternalName: 'SofaReelServer', OriginalFilename: 'SofaReelServer.exe', CompanyName: '' });
+  for (const l of vi.getAllLanguagesForStringValues()) vi.setStringValues(l, { ProductName: 'SofaReel', FileDescription: 'SofaReel Server', InternalName: 'SofaReelServer', OriginalFilename: 'SofaReelServer.exe', CompanyName: '' });
   vi.outputToResourceEntries(res.entries);
   res.outputResource(exe);
   fs.writeFileSync(path.join(dist, 'SofaReelServer.exe'), Buffer.from(exe.generate()));
@@ -55,14 +55,14 @@ for (const d of ['app/public', 'licenses']) fs.mkdirSync(path.join(dist, d), { r
   const rc = fs.readFileSync(path.join(here, 'launcher.rc'), 'utf8').replaceAll('@VERSION4@', version.replaceAll('.', ',') + ',0').replaceAll('@VERSION@', version);
   fs.writeFileSync(path.join(out, 'launcher.rc'), rc);
   run('x86_64-w64-mingw32-windres', ['-c', '65001', '-I', here, path.join(out, 'launcher.rc'), '-O', 'coff', '-o', path.join(out, 'launcher.res')]);
-  run('x86_64-w64-mingw32-gcc', ['-std=gnu11', '-O2', '-Wall', '-municode', '-mwindows', '-static', '-s', 'launcher.c', path.join(out, 'launcher.res'), '-o', path.join(dist, 'SofaReel.exe'), '-lshell32', '-lole32', '-lgdi32']);
+  run('x86_64-w64-mingw32-gcc', ['-std=gnu11', '-O2', '-Wall', '-municode', '-mwindows', '-static', '-s', 'launcher.c', path.join(out, 'launcher.res'), '-o', path.join(dist, 'SofaReel.exe'), '-lshell32', '-lole32', '-lgdi32', '-ladvapi32']);
 }
 
 run('unzip', ['-qojd', dist, fetchFile(FFMPEG), '*/bin/ffmpeg.exe', '*/bin/ffprobe.exe']);
 run('unzip', ['-qojd', path.join(dist, 'licenses'), path.join(cache, FFMPEG.file), '*/LICENSE']);
 fs.renameSync(path.join(dist, 'licenses', 'LICENSE'), path.join(dist, 'licenses', 'FFmpeg-GPLv3.txt'));
 for (const f of ['server.js', 'subs.js', 'updater.js', 'net.js', 'naming.js', 'opensubs.js', 'tmdb.js', 'jsonfile.js', 'library.js', 'package.json']) fs.copyFileSync(path.join(root, f), path.join(dist, 'app', f));
-for (const f of ['index.html', 'app.js', 'audio.js', 'hls.min.js']) fs.copyFileSync(path.join(root, 'public', f), path.join(dist, 'app/public', f));
+for (const f of ['index.html', 'app.js', 'audio.js', 'i18n.js', 'lang/en.js', 'hls.min.js']) fs.copyFileSync(path.join(root, 'public', f), path.join(dist, 'app/public', f));
 fs.copyFileSync(path.join(root, 'public/hls.LICENSE.txt'), path.join(dist, 'licenses/hls.js.txt'));
 fs.copyFileSync(path.join(here, 'licenses/Node.txt'), path.join(dist, 'licenses/Node.txt'));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(dist, 'licenses/SofaReel.txt'));

@@ -5,6 +5,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { pipeline } = require('stream/promises');
 const net = require('./net');
+const I18N = require('./public/i18n');
+const { t } = I18N;
 
 const REPO = 'stanleyjbjob/SofaReel';
 const ASSET = 'SofaReel-Setup.exe';
@@ -27,7 +29,7 @@ function compare(a, b) {
 // 只接受本專案 Release 裡、附有 SHA-256 的安裝檔
 function parseRelease(j) {
   const version = String(j.tag_name || '').replace(/^v/, '');
-  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('更新資料的版本格式不正確');
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(t('更新資料的版本格式不正確'));
   const a = (j.assets || []).find((x) => x.name === ASSET) || {};
   const sha = /^sha256:([0-9a-f]{64})$/i.exec(a.digest || '');
   const okUrl = TEST_API ? !!a.browser_download_url : String(a.browser_download_url).startsWith(`https://github.com/${REPO}/releases/download/`);
@@ -36,6 +38,20 @@ function parseRelease(j) {
     page: `https://github.com/${REPO}/releases/tag/v${version}`,
     url: okUrl && sha ? a.browser_download_url : null, sha256: sha ? sha[1].toLowerCase() : null, size: a.size || 0,
   };
+}
+
+// 可以直接顯示給使用者的錯誤
+const shown = (message) => Object.assign(new Error(message), { shown: true });
+// 更新說明每一版（## 開頭）都是中文在前，「### English」之後是英文；沒有英文就顯示中文
+function notesFor(notes, lang) {
+  const zh = [], en = [];
+  let to = [zh], any = false;
+  for (const line of String(notes || '').split(/\r?\n/)) {
+    if (/^### English\s*$/.test(line)) { to = [en]; any = true; continue; }
+    if (/^## /.test(line)) { zh.push(line.slice(3)); en.push(line.slice(3)); to = [zh]; continue; }
+    to[0].push(line);
+  }
+  return (lang === 'en' && any ? en : zh).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 module.exports = function updater({ version, dir, canInstall, install }) {
@@ -47,7 +63,7 @@ module.exports = function updater({ version, dir, canInstall, install }) {
   let stage = null, progress = 0, error = null;
   if (canInstall) fs.rm(folder, { recursive: true, force: true }, () => {}); // 上次更新留下的安裝檔
 
-  const status = () => ({ current: version, auto: cfg.auto, latest: cfg.latest, newer: !!cfg.latest && compare(cfg.latest.version, version) > 0, canInstall, stage, progress, error });
+  const status = () => ({ current: version, auto: cfg.auto, latest: cfg.latest && { ...cfg.latest, notes: notesFor(cfg.latest.notes, I18N.lang) }, newer: !!cfg.latest && compare(cfg.latest.version, version) > 0, canInstall, stage, progress, error });
 
   async function check(manual) {
     if (!manual && (!cfg.auto || Math.abs(Date.now() - cfg.checked) < MIN_GAP)) return status();
@@ -55,11 +71,11 @@ module.exports = function updater({ version, dir, canInstall, install }) {
     let text = '';
     try {
       r = await get(API, { Accept: 'application/vnd.github+json', 'User-Agent': 'SofaReel/' + version });
-      for await (const c of r.setEncoding('utf8')) { text += c; if (text.length > 2e6) throw new Error('回應過大'); }
-    } catch (e) { console.error('[檢查更新]', e.message); throw new Error('連不上 GitHub，請檢查網路後再試'); }
+      for await (const c of r.setEncoding('utf8')) { text += c; if (text.length > 2e6) throw new Error(t('回應過大')); }
+    } catch (e) { console.error('[檢查更新]', e.message); throw new Error(t('連不上 GitHub，請檢查網路後再試')); }
     const code = r.statusCode;
-    if (code === 403 || code === 429) throw new Error('GitHub 暫時限制查詢次數，請一小時後再試');
-    if (code !== 404 && code !== 200) throw new Error(`GitHub 回應錯誤（${code}）`);
+    if (code === 403 || code === 429) throw new Error(t('GitHub 暫時限制查詢次數，請一小時後再試'));
+    if (code !== 404 && code !== 200) throw new Error(t('{name} 回應錯誤（{code}）', { name: 'GitHub', code }));
     cfg.latest = code === 404 ? null : parseRelease(JSON.parse(text));
     cfg.checked = Date.now();
     save();
@@ -70,27 +86,27 @@ module.exports = function updater({ version, dir, canInstall, install }) {
     fs.mkdirSync(folder, { recursive: true });
     const file = path.join(folder, `SofaReel-Setup-${v}.exe`);
     const r = await get(url, { 'User-Agent': 'SofaReel/' + version });
-    if (r.statusCode !== 200) { r.resume(); throw new Error(`下載失敗（${r.statusCode}）`); }
+    if (r.statusCode !== 200) { r.resume(); throw shown(t('下載失敗（{code}）', { code: r.statusCode })); }
     const total = +r.headers['content-length'] || size;
     const hash = crypto.createHash('sha256');
     let got = 0;
     r.on('data', (c) => { hash.update(c); got += c.length; if (total) progress = Math.min(1, got / total); });
     await pipeline(r, fs.createWriteStream(file));
-    if (hash.digest('hex') !== sha256) { fs.rmSync(file, { force: true }); throw new Error('下載的檔案不完整或被改過，已刪除。請再試一次。'); }
+    if (hash.digest('hex') !== sha256) { fs.rmSync(file, { force: true }); throw shown(t('下載的檔案不完整或被改過，已刪除。請再試一次。')); }
     return file;
   }
 
   async function start() {
     if (stage) return status();
     const s = status();
-    if (!canInstall) throw new Error('開發模式不能一鍵更新');
-    if (!s.newer) throw new Error('已經是最新版本');
-    if (!cfg.latest.url) throw new Error('這一版不能自動更新，請到 GitHub 下載');
+    if (!canInstall) throw new Error(t('開發模式不能一鍵更新'));
+    if (!s.newer) throw new Error(t('已經是最新版本'));
+    if (!cfg.latest.url) throw new Error(t('這一版不能自動更新，請到 GitHub 下載'));
     stage = 'download'; progress = 0; error = null;
     download(cfg.latest).then((file) => { stage = 'install'; progress = 1; install(file); }, (e) => {
       stage = null;
       console.error('[更新失敗]', e);
-      error = /^下載/.test(e.message) ? e.message : '下載中斷，請檢查網路後再試一次。';
+      error = e.shown ? e.message : t('下載中斷，請檢查網路後再試一次。');
     });
     return status();
   }
@@ -98,9 +114,10 @@ module.exports = function updater({ version, dir, canInstall, install }) {
   return {
     status, check, start,
     setAuto(on) { cfg.auto = on; save(); return status(); },
-    cancelled() { stage = null; error = '更新已取消，目前的版本不受影響。'; },
+    cancelled() { stage = null; error = t('更新已取消，目前的版本不受影響。'); },
   };
 };
 module.exports.compare = compare;
 module.exports.parseRelease = parseRelease;
 module.exports.REPO = REPO;
+module.exports.notesFor = notesFor;

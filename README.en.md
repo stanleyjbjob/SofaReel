@@ -2,11 +2,11 @@
 
 # SofaReel
 
-[繁體中文](README.md)
+**English** | [繁體中文](README.md)
 
 Pick a video on your Windows PC, load subtitles, and watch it on your TV through Chromecast or Google TV.
 
-![SofaReel screenshot](docs/screenshot.png)
+![SofaReel screenshot](docs/screenshot.en.png)
 
 ## Features
 
@@ -19,9 +19,8 @@ Pick a video on your Windows PC, load subtitles, and watch it on your TV through
 - **Plays almost anything**: compatible files are sent as is, MKV is remuxed without quality loss, and the rest is transcoded on the fly with full seeking (NVIDIA, Intel and AMD encoders are used when available)
 - **Favorite folders**: star the folders you use most and open them in one click
 - **History**: resume where you left off, and delete single entries or everything; stored only on your PC
+- **English and Traditional Chinese**: follows your system language, or choose one in Settings
 - **One-click updates**: downloads are checked against a SHA-256 hash before installing
-
-The user interface is currently in Traditional Chinese only. Translations are welcome.
 
 ## Install
 
@@ -55,7 +54,15 @@ npm test
 
 To build the installer on Linux: `apt install nsis gcc-mingw-w64-x86-64 unzip`, then `npm ci && npm run build`. The output is in `build/`.
 
-To release: bump `version` in `package.json`, add a matching section to `CHANGELOG.md`, push to `main`, then run the Build workflow with "Publish a release" checked, or push a `vX.Y.Z` tag.
+To release: bump `version` in `package.json`, add a matching section to `CHANGELOG.md` (Chinese first, then `### English`), push to `main`, then run the Build workflow with "Publish a release" checked, or push a `vX.Y.Z` tag.
+
+## Translating
+
+1. Copy `public/lang/en.js` to a new file such as `public/lang/ja.js` and translate the values. Keep the keys and the `{placeholders}`.
+2. Register the language in `public/i18n.js` (`DICT`, `NAMES` and `resolve`), `public/index.html`, `STATIC` in `server.js`, and `installer/build.mjs`.
+3. Run `npm test`. It reports missing or leftover strings.
+
+The tray menu (`installer/launcher.c`) and the installer (`installer/setup.nsi`) have their own strings and fall back to English.
 
 ## License
 

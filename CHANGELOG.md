@@ -1,5 +1,15 @@
 # 更新紀錄
 
+## 1.7.0
+
+- 支援英文介面：預設依系統語言，也可以在「設定」最上方切換
+- 影片介紹、錯誤訊息、右下角圖示選單與安裝程式也有英文
+
+### English
+
+- The app is now available in English. It follows your system language, and you can change it at the top of Settings
+- Movie details, error messages, the notification area menu and the installer are in English too
+
 ## 1.6.0
 
 - 聲音語言：影片有多種語言時，控制列會出現按鈕，全螢幕也能切換（快速鍵 A）
@@ -7,6 +17,13 @@
 - 記住每部影片選過的聲音，同一部影集的其他集沿用相同語言
 - 「設定」可指定偏好的聲音語言順序，並自動避開導演講評等音軌
 - 換聲音時保留播放位置與暫停狀態，準備期間可以取消
+
+### English
+
+- Audio languages: videos with several tracks get a button in the control bar, also in full screen (shortcut A)
+- Your choice is remembered for each video and carried over to other episodes of the same series
+- Set preferred audio languages in Settings; commentary tracks are skipped
+- Switching keeps your position, and can be canceled while the video is being prepared
 
 ## 1.5.2
 

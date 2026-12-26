@@ -1,6 +1,6 @@
 // 沙發放映室啟動器：右下角圖示、啟動提示、單一執行個體；背後執行 SofaReelServer.exe（Node）
 // 與伺服器用 stdin / stdout 逐行溝通：
-//   伺服器 → 這裡：READY <port>、PAGES <n>、TV <0|1>、KEEP、RESTART、UPDATE <安裝檔>、REVEAL <檔案>、EXPLORE <資料夾>
+//   伺服器 → 這裡：READY <port>、PAGES <n>、TV <0|1>、KEEP、RESTART、LANG <代碼>、UPDATE <安裝檔>、REVEAL <檔案>、EXPLORE <資料夾>
 //   這裡 → 伺服器：file <路徑>、quit、restart、update-started、update-cancelled；stdin 關閉也代表結束
 #ifndef UNICODE
 #define UNICODE
@@ -12,7 +12,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define APP L"沙發放映室"
+// 中文介面用中文，其他用英文。伺服器會送來使用者選的語言，並記在登錄檔供下次啟動使用
+static BOOL en;
+#define T(zh, eng) (en ? L##eng : L##zh)
+#define APP T("沙發放映室", "SofaReel")
+#define REGKEY L"Software\\SofaReel"
 #define CLS L"SofaReelTray"
 enum { WM_TRAY = WM_APP + 1, WM_LINE, WM_CHILD, WM_UPDATED };
 enum { ID_OPEN = 1, ID_RESTART, ID_QUIT };
@@ -26,6 +30,18 @@ static UINT taskbarCreated;
 static int port, pages, tv, gen;
 static BOOL quitting, restarting;
 static wchar_t pending[32768];
+
+static void load_language(void) {
+  wchar_t v[16];
+  DWORD n = sizeof v;
+  if (!RegGetValueW(HKEY_CURRENT_USER, REGKEY, L"Lang", RRF_RT_REG_SZ, NULL, v, &n)) en = !wcsncmp(v, L"en", 2);
+  else en = PRIMARYLANGID(GetUserDefaultUILanguage()) != LANG_CHINESE;
+}
+static void set_language(BOOL english) {
+  const wchar_t *v = english ? L"en" : L"zh-TW";
+  en = english;
+  RegSetKeyValueW(HKEY_CURRENT_USER, REGKEY, L"Lang", REG_SZ, v, (DWORD)(wcslen(v) + 1) * 2);
+}
 
 static void send_line(const char *s) {
   DWORD n;
@@ -41,7 +57,7 @@ static void send_file(const wchar_t *path) {
 
 static void tip(void) {
   nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
-  wcscpy(nid.szTip, !port ? APP L"（啟動中）" : tv ? APP L"（正在投影到電視）" : APP L"（執行中）");
+  wcscpy(nid.szTip, !port ? T("沙發放映室（啟動中）", "SofaReel (starting)") : tv ? T("沙發放映室（正在投影到電視）", "SofaReel (casting to TV)") : T("沙發放映室（執行中）", "SofaReel (running)"));
   if (!Shell_NotifyIconW(NIM_MODIFY, &nid)) Shell_NotifyIconW(NIM_ADD, &nid);
 }
 
@@ -68,10 +84,10 @@ static LRESULT CALLBACK splash_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     RECT a = { u * 7 + u / 2, u * 2, r.right, u * 5 }, b = { a.left, u * 5, r.right, u * 8 };
     HGDIOBJ old = SelectObject(dc, big);
     SetTextColor(dc, RGB(233, 238, 236));
-    DrawTextW(dc, restarting ? L"正在重新啟動…" : L"正在啟動" APP L"…", -1, &a, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(dc, restarting ? T("正在重新啟動…", "Restarting…") : T("正在啟動沙發放映室…", "Starting SofaReel…"), -1, &a, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     SelectObject(dc, small_);
     SetTextColor(dc, RGB(155, 171, 173));
-    DrawTextW(dc, L"播放器會在瀏覽器視窗中開啟", -1, &b, DT_LEFT | DT_TOP | DT_SINGLELINE);
+    DrawTextW(dc, T("播放器會在瀏覽器視窗中開啟", "It will open in a browser window"), -1, &b, DT_LEFT | DT_TOP | DT_SINGLELINE);
     SelectObject(dc, old);
     DeleteObject(big);
     DeleteObject(small_);
@@ -192,11 +208,9 @@ static void stop_server(void) {
   send_line(restarting ? "restart\n" : "quit\n");
   SetTimer(wnd, T_QUIT, 5000, NULL); // 沒有回應就強制結束
 }
-static BOOL confirm_tv(const wchar_t *what) {
-  wchar_t t[128];
+static BOOL confirm_tv(const wchar_t *text) {
   if (!tv) return TRUE;
-  swprintf(t, 128, L"電視正在播放，%ls後會停止。確定要%ls嗎？", what, what);
-  return MessageBoxW(wnd, t, APP, MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES;
+  return MessageBoxW(wnd, text, APP, MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES;
 }
 static void do_restart(void) { if (!quitting && !restarting) { restarting = TRUE; show_splash(); stop_server(); } }
 
@@ -253,8 +267,9 @@ static void on_line(char *s) {
     tv = atoi(s + 3);
     SetThreadExecutionState(tv ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS); // 投影時不讓電腦睡眠
     tip();
-  } else if (!strcmp(s, "KEEP")) balloon(L"電視會繼續播放", L"要控制播放或結束，請點右下角的" APP L"圖示。");
+  } else if (!strcmp(s, "KEEP")) balloon(T("電視會繼續播放", "The TV keeps playing"), T("要控制播放或結束，請點右下角的沙發放映室圖示。", "To control playback or quit, use the SofaReel icon here."));
   else if (!strcmp(s, "RESTART")) do_restart();
+  else if (!strncmp(s, "LANG ", 5)) { set_language(!strncmp(s + 5, "en", 2)); tip(); }
   else if (!strncmp(s, "UPDATE ", 7)) run_with_path(updater, s + 7);
   else if (!strncmp(s, "REVEAL ", 7)) run_with_path(revealer, s + 7);
   else if (!strncmp(s, "EXPLORE ", 8)) run_with_path(revealer, s + 8);
@@ -264,11 +279,11 @@ static void menu(void) {
   POINT p;
   GetCursorPos(&p);
   HMENU m = CreatePopupMenu();
-  AppendMenuW(m, MF_STRING | MF_GRAYED, 0, !port ? L"啟動中…" : tv ? L"正在投影到電視" : L"執行中");
+  AppendMenuW(m, MF_STRING | MF_GRAYED, 0, !port ? T("啟動中…", "Starting…") : tv ? T("正在投影到電視", "Casting to TV") : T("執行中", "Running"));
   AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-  AppendMenuW(m, MF_STRING, ID_OPEN, L"開啟播放器");
-  AppendMenuW(m, MF_STRING, ID_RESTART, L"重新啟動");
-  AppendMenuW(m, MF_STRING, ID_QUIT, L"結束");
+  AppendMenuW(m, MF_STRING, ID_OPEN, T("開啟播放器", "Open SofaReel"));
+  AppendMenuW(m, MF_STRING, ID_RESTART, T("重新啟動", "Restart"));
+  AppendMenuW(m, MF_STRING, ID_QUIT, T("結束", "Quit"));
   SetMenuDefaultItem(m, ID_OPEN, FALSE);
   SetForegroundWindow(wnd);
   TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, p.x, p.y, 0, wnd, NULL);
@@ -285,8 +300,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
       return 0;
     case WM_COMMAND:
       if (LOWORD(w) == ID_OPEN) open_page();
-      else if (LOWORD(w) == ID_RESTART) { if (confirm_tv(L"重新啟動")) do_restart(); }
-      else if (LOWORD(w) == ID_QUIT && confirm_tv(L"結束")) { quitting = TRUE; stop_server(); }
+      else if (LOWORD(w) == ID_RESTART) { if (confirm_tv(T("電視正在播放，重新啟動後會停止。確定要重新啟動嗎？", "The TV is playing and will stop. Restart SofaReel?"))) do_restart(); }
+      else if (LOWORD(w) == ID_QUIT && confirm_tv(T("電視正在播放，結束後會停止。確定要結束嗎？", "The TV is playing and will stop. Quit SofaReel?"))) { quitting = TRUE; stop_server(); }
       return 0;
     case WM_COPYDATA: { // 又點了一次桌面圖示，或從右鍵選單開影片
       COPYDATASTRUCT *c = (COPYDATASTRUCT *)l;
@@ -311,7 +326,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
       if (restarting && start_server()) return 0;
       hide_splash();
       if (!quitting && l != 0) {
-        if (MessageBoxW(h, APP L"意外停止了。要重新啟動嗎？", APP, MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES) { restarting = TRUE; show_splash(); if (start_server()) return 0; }
+        if (MessageBoxW(h, T("沙發放映室意外停止了。要重新啟動嗎？", "SofaReel stopped unexpectedly. Start it again?"), APP, MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES) { restarting = TRUE; show_splash(); if (start_server()) return 0; }
       }
       DestroyWindow(h);
       return 0;
@@ -337,6 +352,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show) {
   (void)prev; (void)cmdline; (void)show;
+  load_language();
   int argc;
   wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
   // sofareel: 連結只用來啟動，內容一律忽略
@@ -379,7 +395,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show) {
   show_splash();
   if (!start_server()) {
     hide_splash();
-    MessageBoxW(NULL, L"找不到播放器元件，請重新安裝。", APP, MB_ICONERROR);
+    MessageBoxW(NULL, T("找不到播放器元件，請重新安裝。", "A SofaReel component is missing. Please reinstall."), APP, MB_ICONERROR);
     DestroyWindow(wnd);
   }
   MSG msg;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SofaReel 沙發放映室</title>
+<title>SofaReel</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%23151f24'/><rect x='1' y='1' width='14' height='8.500' rx='1' fill='%23f0cf6d'/><path d='M6 2v5l4.500-2.500z' fill='%23151f24'/><path d='M1 10.500h3v-1a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v1h3v1h-14z' fill='%23151f24'/><path d='M5 10a1.200 1.200 0 0 1 1.200-1.200h3.600a1.200 1.200 0 0 1 1.200 1.200v1h2v3h-10v-3h2z' fill='%23f3ead7'/></svg>">
 <style>
 :root{color-scheme:dark;--bg:#0d1215;--panel:#151c20;--raise:#1f292e;--line:#2b373d;--ink:#e9eeec;--dim:#9babad;--beam:#f0cf6d;--bad:#ff9a86;--sub-size:1;--sub-color:#fff}
@@ -248,10 +248,10 @@ body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;borde
     <dt>字幕是亂碼</dt><dd>點字幕下方的「字幕是亂碼？」，改選其他編碼。</dd>
     <dt>想聽別的語言</dt><dd>影片有多種語言時，控制列會出現對話框圖示，按下就能選。沒有出現就代表這個影片檔只有一種聲音。</dd>
     <dt>沒有字幕</dt><dd>按「搜尋字幕」可從 OpenSubtitles 下載，第一次使用要先到「設定」填入免費的 API key。</dd>
-    <dt>字幕太快或太慢</dt><dd>用時間微調的 − 和 +，或按 <kbd>G</kbd> 提前、<kbd>H</kbd> 延後 0.1 秒。</dd>
+    <dt>字幕太快或太慢</dt><dd data-h>用時間微調的 − 和 +，或按 <kbd>G</kbd> 提前、<kbd>H</kbd> 延後 0.1 秒。</dd>
     <dt>怎麼開啟、關閉、重新啟動</dt><dd>開啟：點桌面的「沙發放映室」。關閉：關掉這個視窗，或按左下角「結束程式」；旁邊的循環箭頭是重新啟動。執行時 Windows 右下角會有圖示（可能收在 ^ 裡），在上面按右鍵也能開啟、重新啟動或結束。</dd>
     <dt>投影時可以關掉這個視窗嗎</dt><dd>可以，電視會繼續播，但電腦不能關機。要再控制時，點右下角圖示或桌面圖示。</dd>
-    <dt>快速鍵</dt><dd><kbd>空白鍵</kbd> 播放或暫停　<kbd>←</kbd> <kbd>→</kbd> 跳 10 秒　<kbd>F</kbd> 全螢幕　<kbd>M</kbd> 靜音　<kbd>A</kbd> 換下一個聲音語言</dd>
+    <dt>快速鍵</dt><dd data-h><kbd>空白鍵</kbd> 播放或暫停　<kbd>←</kbd> <kbd>→</kbd> 跳 10 秒　<kbd>F</kbd> 全螢幕　<kbd>M</kbd> 靜音　<kbd>A</kbd> 換下一個聲音語言</dd>
   </dl>
   <dl><dt id="ver"></dt><dd><button id="upcheck"><svg class="i" aria-hidden="true"><use href="#i-restart"/></svg>檢查更新</button> <span id="upmsg" role="status"></span>
     <label class="check"><input type="checkbox" id="upauto"><span>自動檢查更新（開啟時，以及使用中每 3 小時；只會連到 GitHub 查詢版本）</span></label></dd></dl>
@@ -267,8 +267,9 @@ body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;borde
 <dialog id="ask" aria-labelledby="askt"><h2 id="askt"></h2><p id="askp"></p><div class="row"><button id="asky"></button><button id="askn">取消</button></div></dialog>
 <dialog id="setdlg" aria-labelledby="sett">
   <h2 id="sett">設定</h2>
+  <label class="field"><span>介面語言（Language）</span><select id="uilang"></select></label>
   <h3>下載字幕</h3>
-  <p class="note">字幕來自 OpenSubtitles.com。請先註冊免費帳號並<a href="https://www.opensubtitles.com/en/consumers" target="_blank" rel="noopener">建立 API key</a>。搜尋時會傳送片名和檔案雜湊，不會傳送影片。</p>
+  <p class="note" data-h>字幕來自 OpenSubtitles.com。請先註冊免費帳號並<a href="https://www.opensubtitles.com/en/consumers" target="_blank" rel="noopener">建立 API key</a>。搜尋時會傳送片名和檔案雜湊，不會傳送影片。</p>
   <form class="key" id="osform"><input id="oskey" type="password" autocomplete="off" spellcheck="false" aria-label="OpenSubtitles API key"><button>儲存並測試</button></form>
   <p class="state" id="osstate" role="status"></p>
   <label class="check"><input type="checkbox" id="osauto"><span>沒有字幕時自動下載最符合的一份</span></label>
@@ -278,7 +279,7 @@ body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;borde
   <div class="field"><span>優先順序</span><div class="langs" id="aulangs"></div></div>
   <p class="state" id="austate" role="status"></p>
   <h3>封面與影片介紹</h3>
-  <p class="note">資料來自 TMDB。請先註冊免費帳號並<a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">申請 API key</a>。搜尋時會傳送片名，不會傳送影片。</p>
+  <p class="note" data-h>資料來自 TMDB。請先註冊免費帳號並<a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">申請 API key</a>。搜尋時會傳送片名，不會傳送影片。</p>
   <form class="key" id="tmform"><input id="tmkey" type="password" autocomplete="off" spellcheck="false" aria-label="TMDB API key"><button>儲存並測試</button></form>
   <p class="state" id="tmstate" role="status"></p>
   <label class="check"><input type="checkbox" id="tmauto"><span>瀏覽資料夾時自動比對封面與介紹</span></label>
@@ -303,6 +304,8 @@ body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;borde
 <div id="menu" role="menu" popover="auto"></div>
 <div id="tip" role="tooltip" popover="manual"></div>
 <div id="msg" role="alert" hidden><span></span><button class="act" data-tip="關閉" aria-label="關閉訊息"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+<script src="/lang/en.js"></script>
+<script src="/i18n.js"></script>
 <script src="/hls.min.js"></script>
 <script src="/audio.js"></script>
 <script src="/app.js"></script>

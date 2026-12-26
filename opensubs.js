@@ -3,6 +3,7 @@
 const fsp = require('fs').promises;
 const net = require('./net');
 const { norm } = require('./naming');
+const { t, paren } = require('./public/i18n');
 
 const TEST = process.env.SOFAREEL_TEST_API;
 const BASE = TEST ? TEST + '/os' : 'https://api.opensubtitles.com/api/v1';
@@ -24,7 +25,7 @@ async function movieHash(file) {
 }
 
 async function request(key, version, method, route, body) {
-  if (!key) throw new Error('還沒設定 OpenSubtitles 的 API key');
+  if (!key) throw new Error(t('還沒設定 {name} 的 API key', { name: 'OpenSubtitles' }));
   let r;
   try {
     r = await net.fetchAll(BASE + route, {
@@ -32,13 +33,13 @@ async function request(key, version, method, route, body) {
       headers: { 'Api-Key': key, 'User-Agent': `SofaReel v${version}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body && JSON.stringify(body),
     });
-  } catch (e) { console.error('[OpenSubtitles]', e.message); throw new Error('連不上 OpenSubtitles，請檢查網路後再試'); }
+  } catch (e) { console.error('[OpenSubtitles]', e.message); throw new Error(t('連不上 {name}，請檢查網路後再試', { name: 'OpenSubtitles' })); }
   let j = {};
   try { j = JSON.parse(r.body.toString('utf8')); } catch { /* 錯誤頁不是 JSON */ }
-  if (r.status === 401 || r.status === 403) throw new Error('OpenSubtitles 不接受這個 API key');
-  if (r.status === 406) throw Object.assign(new Error('今天的字幕下載額度用完了' + (j.reset_time ? `，${j.reset_time} 後重置` : '')), { quota: true });
-  if (r.status === 429) throw new Error('OpenSubtitles 請求太頻繁，請稍後再試');
-  if (r.status !== 200) throw new Error(`OpenSubtitles 回應錯誤（${r.status}）`);
+  if (r.status === 401 || r.status === 403) throw new Error(t('{name} 不接受這個 API key', { name: 'OpenSubtitles' }));
+  if (r.status === 406) throw Object.assign(new Error(t('今天的字幕下載額度用完了') + (j.reset_time ? paren(t('{time} 後重置', { time: j.reset_time })) : '')), { quota: true });
+  if (r.status === 429) throw new Error(t('OpenSubtitles 請求太頻繁，請稍後再試'));
+  if (r.status !== 200) throw new Error(t('{name} 回應錯誤（{code}）', { name: 'OpenSubtitles', code: r.status }));
   return j;
 }
 
@@ -81,9 +82,9 @@ module.exports = function (getKey, version) {
     },
     async download(fileId) {
       const j = await call('POST', '/download', { file_id: fileId, sub_format: 'srt' });
-      if (!j.link) throw new Error(j.message || '沒有取得字幕下載連結');
+      if (!j.link) throw new Error(j.message || t('沒有取得字幕下載連結'));
       const r = await net.fetchAll(j.link, { hosts: HOSTS, test: !!TEST, headers: { 'User-Agent': `SofaReel v${version}` } });
-      if (r.status !== 200) throw new Error(`字幕下載失敗（${r.status}）`);
+      if (r.status !== 200) throw new Error(t('下載失敗（{code}）', { code: r.status }));
       return { body: r.body, remaining: j.remaining ?? null };
     },
   };
@@ -99,8 +100,8 @@ function sure(s, p) {
 }
 // 版本名稱與檔名重疊越多，時間軸越可能對得上
 function overlap(a, b) {
-  const t = (s) => new Set(String(s).toLowerCase().split(/[^a-z0-9]+/).filter((x) => x.length > 1));
-  const x = t(a), y = t(b);
+  const words = (s) => new Set(String(s).toLowerCase().split(/[^a-z0-9]+/).filter((x) => x.length > 1));
+  const x = words(a), y = words(b);
   return x.size ? [...x].filter((w) => y.has(w)).length / x.size : 0;
 }
 function rank(list, languages, name) {

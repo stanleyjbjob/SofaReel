@@ -9,13 +9,16 @@ const { parse, norm } = require('./naming');
 const opensubs = require('./opensubs');
 const tmdbClient = require('./tmdb');
 const subsLib = require('./subs');
+const I18N = require('./public/i18n');
+const { t } = I18N;
 
 const LANGS = { 'zh-tw': '繁體中文', 'zh-cn': '簡體中文', en: '英文', ja: '日文', ko: '韓文' };
 // 音軌偏好可選的語言；orig 是影片的原始語言（由 TMDB 得知）
 const AUDIO_LANGS = ['orig', 'zh', 'yue', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'it', 'th'];
 const TAG = { 'zh-tw': 'zh-TW', 'zh-cn': 'zh-CN' };
 const RETRY = 7 * 24 * 3600000; // 找不到時，隔多久才自動再查一次
-const DEFAULTS = { osKey: '', osAuto: true, osLangs: ['zh-tw', 'zh-cn', 'en'], tmdbKey: '', tmdbAuto: true, thumbs: true, audioLangs: [] };
+const DEFAULTS = { osKey: '', osAuto: true, osLangs: null, // null：依介面語言
+  tmdbKey: '', tmdbAuto: true, thumbs: true, audioLangs: [] };
 
 module.exports = function library({ dir, version, grabFrame }) {
   const cfg = jsonFile(path.join(dir, 'settings.json'), DEFAULTS);
@@ -26,8 +29,9 @@ module.exports = function library({ dir, version, grabFrame }) {
   const keyOf = (file) => crypto.createHash('sha1').update(file.toLowerCase()).digest('hex').slice(0, 16);
 
   // ---------- 設定 ----------
+  const subLangs = () => cfg.data.osLangs || (I18N.lang === 'en' ? ['en'] : ['zh-tw', 'zh-cn', 'en']);
   const mask = (k) => (k ? '••••' + k.slice(-4) : '');
-  const settings = () => ({ osKey: mask(cfg.data.osKey), osAuto: cfg.data.osAuto, osLangs: cfg.data.osLangs, tmdbKey: mask(cfg.data.tmdbKey), tmdbAuto: cfg.data.tmdbAuto, thumbs: cfg.data.thumbs, langs: LANGS, audioLangs: cfg.data.audioLangs, audioChoices: AUDIO_LANGS });
+  const settings = () => ({ osKey: mask(cfg.data.osKey), osAuto: cfg.data.osAuto, osLangs: subLangs(), tmdbKey: mask(cfg.data.tmdbKey), tmdbAuto: cfg.data.tmdbAuto, thumbs: cfg.data.thumbs, langs: LANGS, audioLangs: cfg.data.audioLangs, audioChoices: AUDIO_LANGS });
   async function setSettings(o) {
     for (const k of ['osAuto', 'tmdbAuto', 'thumbs']) if (typeof o[k] === 'boolean') cfg.data[k] = o[k];
     if (Array.isArray(o.osLangs)) { const l = [...new Set(o.osLangs.filter((x) => LANGS[x]))]; if (l.length) cfg.data.osLangs = l; }
@@ -48,7 +52,7 @@ module.exports = function library({ dir, version, grabFrame }) {
   const fallbackDir = (file) => path.join(dir, 'subs', keyOf(file));
   async function saveSub(file, lang, body) {
     const text = subsLib.decode(body).text;
-    if (!subsLib.parse(text).cues.length) throw new Error('下載的字幕是空的或格式不正確');
+    if (!subsLib.parse(text).cues.length) throw new Error(t('下載的字幕是空的或格式不正確'));
     const base = `${path.basename(file, path.extname(file))}.${TAG[lang] || lang}`;
     for (const d of [path.dirname(file), fallbackDir(file)]) {
       try {
@@ -60,12 +64,12 @@ module.exports = function library({ dir, version, grabFrame }) {
         }
       } catch (e) { if (d !== path.dirname(file)) throw e; console.error('[字幕改存到程式資料夾]', e.code || e.message); }
     }
-    throw new Error('字幕無法儲存');
+    throw new Error(t('字幕無法儲存'));
   }
   const context = (file) => { const m = db.data.items[keyOf(file)]; return { p: parse(file), meta: m && m.state === 'ok' ? m : null }; };
   async function subsSearch(file, query, lang) {
     const { p, meta } = context(file);
-    const languages = lang ? [lang] : cfg.data.osLangs;
+    const languages = lang ? [lang] : subLangs();
     const list = await os.find(p, { hash: query === undefined ? await os.movieHash(file).catch(() => null) : null, languages, meta, query });
     return { query: query ?? (p.title || (meta && meta.original) || ''), list: opensubs.rank(list, languages, path.basename(file)).slice(0, 60) };
   }
@@ -77,10 +81,10 @@ module.exports = function library({ dir, version, grabFrame }) {
   }
   async function subsAuto(file) {
     if (!cfg.data.osKey || !cfg.data.osAuto) return { skipped: true };
-    const k = keyOf(file), t = db.data.noSubs[k];
-    if (t && Date.now() - t < RETRY) return { skipped: true };
+    const k = keyOf(file), last = db.data.noSubs[k];
+    if (last && Date.now() - last < RETRY) return { skipped: true };
     const { p, meta } = context(file);
-    const languages = cfg.data.osLangs;
+    const languages = subLangs();
     const list = await os.find(p, { hash: await os.movieHash(file).catch(() => null), languages, meta });
     const best = opensubs.rank(list.filter((s) => opensubs.sure(s, p) && s.parts === 1 && !s.machine), languages, path.basename(file))[0];
     if (!best) { db.data.noSubs[k] = Date.now(); db.save(); return { found: false }; }
@@ -106,7 +110,7 @@ module.exports = function library({ dir, version, grabFrame }) {
     }
     const k = keyOf(file);
     if (!m.cover) m.cover = await thumb(file, k);
-    db.data.items[k] = { ...m, state: 'ok', at: Date.now(), ...extra };
+    db.data.items[k] = { ...m, state: 'ok', ui: I18N.lang, at: Date.now(), ...extra };
     db.save();
     return pub(file, db.data.items[k]);
   }
@@ -119,8 +123,8 @@ module.exports = function library({ dir, version, grabFrame }) {
   async function metaInner(file, k) {
     const old = db.data.items[k];
     if (old && old.state === 'ok') {
-      // 1.6.0 以前存的資料沒有原始語言，補抓一次
-      if (old.lang === undefined && cfg.data.tmdbKey) { try { return await apply(file, old.type, old.id, { manual: old.manual }); } catch { /* 連不上就先用舊的 */ } }
+      // 換了介面語言，或 1.6.0 以前存的資料沒有原始語言，重抓一次
+      if ((old.lang === undefined || (old.ui || 'zh-TW') !== I18N.lang) && cfg.data.tmdbKey) { try { return await apply(file, old.type, old.id, { manual: old.manual }); } catch { /* 連不上就先用舊的 */ } }
       return pub(file, old);
     }
     let state = 'none', error;
@@ -146,7 +150,7 @@ module.exports = function library({ dir, version, grabFrame }) {
     parse: (file) => { const p = parse(file); return { title: p.title, tv: p.tv, year: p.year }; },
     metaSearch: async (query, type) => tmdb.search(type === 'tv' ? 'tv' : 'movie', query),
     async metaSet(file, type, id) {
-      if (!['tv', 'movie'].includes(type) || !Number.isInteger(id)) throw new Error('參數錯誤');
+      if (!['tv', 'movie'].includes(type) || !Number.isInteger(id)) throw new Error(t('參數錯誤'));
       const p = parse(file);
       if (p.title) db.data.alias[norm(p.title) + (p.tv ? '|tv' : '|' + (p.year || ''))] = { type, id }; // 同一部影集的其他集數跟著套用
       return apply(file, type, id, { manual: true });
@@ -163,3 +167,4 @@ module.exports = function library({ dir, version, grabFrame }) {
     flush: () => { db.flush(); },
   };
 };
+module.exports.LANGS = LANGS;
