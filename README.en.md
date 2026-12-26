@@ -20,6 +20,7 @@ Pick a video on your Windows PC, load subtitles, and watch it on your TV through
 - **Favorite folders**: star the folders you use most and open them in one click
 - **History**: resume where you left off, and delete single entries or everything; stored only on your PC
 - **English and Traditional Chinese**: follows your system language, or choose one in Settings
+- **Locked folders and kids mode**: protect chosen folders with a PIN, or show kids only the folders you pick
 - **One-click updates**: downloads are checked against a SHA-256 hash before installing
 
 ## Install
@@ -42,6 +43,7 @@ Both use external services and need your own free API key, entered in Settings: 
 
 - Videos stay on your local network. Nothing is uploaded and there is no telemetry.
 - The app contacts Google (for the Cast component) and GitHub (for update checks, which can be turned off). Only after you enter an API key does it contact OpenSubtitles (sends titles and a file hash) and TMDB (sends titles).
+- Locked folders and kids mode only apply inside SofaReel. They are not encryption: File Explorer and other players can still open the files. If you forget the PIN, quit SofaReel and delete `%LOCALAPPDATA%\SofaReel\lock.json`.
 - API keys are stored only on your PC, unencrypted, in `%LOCALAPPDATA%\SofaReel\settings.json`.
 - The file browser only accepts connections from the PC itself. Devices on the network can only read the video and subtitles being cast, through random URLs.
 

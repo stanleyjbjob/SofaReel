@@ -1,10 +1,14 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const v = $('v');
+// 歷史、收藏與每部影片的選擇由伺服器保管（上鎖的部分不會送過來），其餘設定存在瀏覽器
+let shelf = { recent: [], favs: [] };
+const SHELF = /^(recent|favs)$|^(pos|subs|audio|aseries)\./;
+const put = (o) => fetch('/api/shelfPut', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }).catch(() => {});
 const store = {
-  get(k, d) { try { const x = localStorage.getItem('cp.' + k); return x === null ? d : JSON.parse(x); } catch { return d; } },
+  get(k, d) { if (SHELF.test(k)) return k in shelf ? shelf[k] : d; try { const x = localStorage.getItem('cp.' + k); return x === null ? d : JSON.parse(x); } catch { return d; } },
   del(k) { try { localStorage.removeItem('cp.' + k); } catch { /* 略過 */ } },
-  set(k, x) { try { localStorage.setItem('cp.' + k, JSON.stringify(x)); } catch { /* 無痕模式等 */ } },
+  set(k, x) { if (SHELF.test(k)) { if (JSON.stringify(shelf[k]) !== JSON.stringify(x)) { shelf[k] = x; put({ kv: { [k]: x } }); } return; } try { localStorage.setItem('cp.' + k, JSON.stringify(x)); } catch { /* 無痕模式等 */ } },
 };
 // ---------- 語言 ----------
 const { t, sep, paren } = I18N;
@@ -18,7 +22,7 @@ async function api(name, data) {
   try { r = await fetch('/api/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lang': I18N.lang }, body: JSON.stringify(data || {}) }); }
   catch { throw new Error(t('播放器已經關閉，請從桌面重新開啟「沙發放映室」')); }
   const j = await r.json();
-  if (!r.ok) throw new Error(j.error || t('發生錯誤'));
+  if (!r.ok) throw Object.assign(new Error(j.error || t('發生錯誤')), { locked: !!j.locked });
   return j;
 }
 function toast(text) { $('msg').hidden = !text; $('msg').firstElementChild.textContent = text || ''; }
@@ -78,6 +82,7 @@ function actButton(name, text, onclick, cls = '') {
 }
 // ---------- 選單 ----------
 function openMenu(items, at) {
+  if (!items.length) return;
   const m = $('menu');
   m.replaceChildren(...items.filter(Boolean).map(([ic, text, fn, checked]) => {
     const b = document.createElement('button');
@@ -141,14 +146,20 @@ function item({ name, sub, tip, cls = '', onclick, thumb = null, file = null, ac
   if (tip) tipOn(b, tip, false);
   if (file) { b.dataset.file = file; b.setAttribute('aria-current', !!cur && cur.file === file); }
   row.append(b, ...actions);
-  if (menu) { const m = actButton('more', t('更多'), null); m.setAttribute('aria-label', t('{name}的更多動作', { name })); row.append(m); withMenu(row, m, menu); }
+  if (menu && menu().length) { const m = actButton('more', t('更多'), null); m.setAttribute('aria-label', t('{name}的更多動作', { name })); row.append(m); withMenu(row, m, menu); }
   return Object.assign(row, { nameEl: n, subEl: s, textEl: txt });
 }
-const fileMenu = (file, extra = []) => [
+const kidsNow = () => guard.kids && !guard.unlocked;
+const fileMenu = (file, extra = []) => (kidsNow() ? extra : [
   ['reveal', t('開啟所在資料夾'), () => reveal(file)], ['copy', t('複製路徑'), () => copyPath(file)],
   ['edit', t('更正影片資料'), () => openMeta(file)], ...extra,
-];
-const dirMenu = (p) => [['reveal', t('在檔案總管開啟'), () => reveal(p)], ['copy', t('複製路徑'), () => copyPath(p)]];
+]);
+// e 是伺服器給的資料夾標示；收藏清單沒有標示，就不提供上鎖
+const dirMenu = (p, e) => (kidsNow() ? [] : [
+  ['reveal', t('在檔案總管開啟'), () => reveal(p)], ['copy', t('複製路徑'), () => copyPath(p)],
+  e && e.lock !== 'in' && (e.lock ? ['unlock', t('解除上鎖'), () => markFolder('guardFolder', p, false)] : ['lock', t('上鎖這個資料夾'), () => markFolder('guardFolder', p, true)]),
+  e && e.kid !== 'in' && (e.kid ? ['kids', t('從兒童模式移除'), () => markFolder('guardKidsFolder', p, false)] : ['kids', t('兒童模式可以看'), () => markFolder('guardKidsFolder', p, true)]),
+].filter(Boolean));
 
 // ---------- 封面：只處理畫面上看得到的，一次一部 ----------
 const metas = new Map();
@@ -216,7 +227,7 @@ function showTab(t) {
   showTabState();
   if (t === 'history') renderHistory();
   else if (t === 'fav') renderFavs();
-  else browse(store.get('dir', '')).then((ok) => { if (!ok && tab === 'files') browse(''); }); // 上次的資料夾不在了就回首頁
+  else browse(dirNow ?? store.get('dir', '')).then((ok) => { if (!ok && tab === 'files') browse(''); }); // 上次的資料夾不在了或已上鎖，就回首頁
 }
 function showTabState() {
   const t = tab;
@@ -260,10 +271,10 @@ function renderHistory() {
 // 連同觀看位置與字幕選擇一起刪除
 function forget(rs) {
   const files = new Set(rs.map((r) => r.file));
-  store.set('recent', history_().filter((r) => !files.has(r.file)));
-  for (const r of rs) { store.del('pos.' + r.key); store.del('subs.' + r.key); store.del('audio.' + r.key); }
-  // 全部清除時，影集記住的語言也一起清掉（裡面有片名）
-  if (!history_().length) for (const k of Object.keys(localStorage)) if (k.startsWith('cp.aseries.')) localStorage.removeItem(k);
+  shelf.recent = history_().filter((r) => !files.has(r.file));
+  for (const r of rs) for (const k of ['pos.', 'subs.', 'audio.']) delete shelf[k + r.key];
+  if (!shelf.recent.length) for (const k in shelf) if (k.startsWith('aseries.')) delete shelf[k];
+  put({ forget: [...files] });
 }
 $('histclear').onclick = async () => {
   const rs = history_();
@@ -273,7 +284,11 @@ $('histclear').onclick = async () => {
 // ---------- 收藏資料夾 ----------
 const favs = () => store.get('favs', []);
 const isFav = (p) => favs().some((f) => f.path === p);
-function toggleFav(p) { store.set('favs', isFav(p) ? favs().filter((f) => f.path !== p) : [...favs(), { path: p, name: p.split(/[\\/]/).filter(Boolean).pop() || p }]); }
+function toggleFav(p) {
+  if (isFav(p)) { shelf.favs = favs().filter((f) => f.path !== p); return put({ unfav: p }); }
+  const fav = { path: p, name: p.split(/[\\/]/).filter(Boolean).pop() || p };
+  shelf.favs = [...favs(), fav]; put({ fav });
+}
 function starState(b, p) {
   const on = isFav(p);
   b.setAttribute('aria-pressed', on);
@@ -295,7 +310,7 @@ function renderFavs() {
       name: f.name, sub: '\u200e' + f.path, tip: f.path, cls: 'folder', menu: () => dirMenu(f.path),
       onclick: async () => {
         tab = 'files'; showTabState();
-        if (!(await browse(f.path)) && tab === 'files') showTab('fav'); // 例如外接硬碟沒接上，收藏先留著
+        if (!(await browse(f.path, true)) && tab === 'files') showTab('fav'); // 例如外接硬碟沒接上，收藏先留著
       },
       actions: [starButton(document.createElement('button'), f.path, () => {
         renderFavs();
@@ -307,34 +322,41 @@ function renderFavs() {
   }));
 }
 
-// 成功回傳 true
-async function browse(dir) {
+// 成功回傳 true。ask：使用者自己點的，遇到上鎖就問 PIN 碼
+let browsing = 0, dirNow = null;
+async function browse(dir, ask = false) {
+  const n = ++browsing;
   try {
     const r = await api('browse', { dir });
-    if (tab !== 'files') return true;
-    store.set('dir', r.dir);
+    if (tab !== 'files' || n !== browsing) return true;
+    dirNow = r.dir;
+    store.set('dir', r.private ? '' : r.dir); // 上鎖的路徑不留在瀏覽器裡
     parentDir = r.parent;
     $('up').disabled = r.parent === null;
     // 路徑用 rtl 讓開頭省略，前面加上 LRM 避免斜線跑位
     $('dir').textContent = '\u200e' + (r.dir || t('這台電腦'));
     tipOn($('dir'), r.dir, false);
     const list = $('list');
-    $('home').hidden = !r.dir; $('up').hidden = !r.dir; $('favdir').hidden = $('dirmore').hidden = !r.dir;
-    if (r.dir) withMenu($('path'), $('dirmore'), () => dirMenu(r.dir));
+    $('home').hidden = !r.dir; $('up').hidden = !r.dir; $('favdir').hidden = !r.dir; $('dirmore').hidden = !r.dir || kidsNow();
+    if (r.dir) withMenu($('path'), $('dirmore'), () => dirMenu(r.dir, r));
     else $('path').oncontextmenu = null;
     if (r.dir) starButton($('favdir'), r.dir, () => { for (const s of list.querySelectorAll('.star')) starState(s, s.dataset.path); });
     const rows = r.entries.map((e) => {
       if (!e.dir) return videoItem(e.path, e.name, e.size ? (e.size > 1e9 ? (e.size / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(e.size / 1e6)) + ' MB') : '');
       const s = document.createElement('button'); s.dataset.path = e.path;
-      const ic = document.createElement('span'); ic.innerHTML = icon('folder'); ic.style.cssText = 'color:var(--dim);display:grid';
-      return item({ name: e.name, cls: 'folder', thumb: ic, onclick: () => browse(e.path), actions: [starButton(s, e.path)], menu: () => dirMenu(e.path) });
+      const ic = document.createElement('span'); ic.innerHTML = icon(e.locked ? 'lock' : e.lock ? 'unlock' : 'folder'); ic.style.cssText = 'color:var(--dim);display:grid';
+      if (e.locked) return item({ name: e.name, sub: t('已上鎖'), cls: 'folder', thumb: ic, onclick: () => browse(e.path, true) });
+      return item({ name: e.name, sub: [e.lock && t('鎖定後需要 PIN 碼'), e.kid === 'self' && t('兒童模式可以看')].filter(Boolean).join(sep()), cls: 'folder', thumb: ic, onclick: () => browse(e.path, true), actions: [starButton(s, e.path)], menu: () => dirMenu(e.path, e) });
     });
     list.replaceChildren(...rows);
     watchMeta(rows.filter((x) => x.file));
     if (!r.entries.length) list.innerHTML = emptyBox(t('這個資料夾沒有影片'));
     list.scrollTop = 0;
     return true;
-  } catch (e) { toast(dir ? `${e.message}：${dir}` : e.message); return false; }
+  } catch (e) {
+    if (e.locked) return ask && (await askPin()) ? browse(dir) : null;
+    toast(dir ? `${e.message}：${dir}` : e.message); return false;
+  }
 }
 $('up').onclick = () => browse(parentDir);
 $('home').onclick = () => browse('');
@@ -353,11 +375,13 @@ async function openFile(file, adopt) {
     const info = await api('open', { file });
     if (g !== gen) return;
     cur = info;
-    store.set('recent', [{ file, name: info.name, key: info.key, duration: info.duration || 1, at: Date.now() }, ...history_().filter((r) => r.file !== file)].slice(0, 200));
+    const recent = { file, name: info.name, key: info.key, duration: info.duration || 1, at: Date.now() };
+    shelf.recent = [recent, ...history_().filter((r) => r.file !== file)].slice(0, 200);
+    put({ recent });
     if (tab === 'history') renderHistory();
     for (const b of $('list').querySelectorAll('[data-file]')) b.setAttribute('aria-current', b.dataset.file === file);
     $('title').textContent = info.name; tipOn($('title'), info.path || file, false);
-    $('reveal').hidden = false;
+    $('reveal').hidden = kidsNow();
     renderInfo();
     api('metaFetch', { file }).then(metaChanged).catch(() => {});
     document.title = info.name + BAR + NAME;
@@ -380,8 +404,16 @@ async function openFile(file, adopt) {
     const noSubs = !saved && !info.subs.some((x) => !x.disabled && (x.match || x.id.startsWith('embed:')));
     await start(pos > 10 && !watched(pos, info.duration) ? pos : 0, wasCasting);
     if (noSubs && !slots[0].id) autoSub(info);
-  } catch (e) { if (g === gen) { cover(t('無法開啟影片'), e.message); cur = null; } }
+  } catch (e) {
+    if (g !== gen) return;
+    cur = null;
+    if (!e.locked) return cover(t('無法開啟影片'), e.message);
+    startCover();
+    if (await askPin()) { showTab(tab); return openFile(file, adopt); }
+  }
 }
+// 還沒選影片時的畫面
+function startCover() { cover(t('三個步驟，在電視上看電影')); $('steps').hidden = false; }
 
 // ---------- 準備來源並播放 ----------
 async function prepare(target, g, force) {
@@ -550,7 +582,7 @@ function renderInfo() {
   head.append(el('p', 'm', [ok && m.year, fmt(cur.duration), ...(ok ? m.genres || [] : [])].filter(Boolean).join(sep())));
   const acts = el('div', 'acts');
   acts.append(actButton('edit', ok ? t('更正影片資料') : t('搜尋影片資料'), () => openMeta(cur.file)), actButton('reveal', t('開啟所在資料夾'), () => reveal(cur.file)), actButton('copy', t('複製路徑'), () => copyPath(cur.file)));
-  parts.push(head, acts);
+  parts.push(head, kidsNow() ? '' : acts);
   if (ok && m.overview) { const p = el('p', 'ov cut', m.overview); p.onclick = () => p.classList.toggle('cut'); parts.push(p); }
   box.replaceChildren(...parts);
   box.hidden = false;
@@ -609,6 +641,7 @@ async function openSettings() {
   $('setdlg').showModal();
 }
 $('setb').onclick = openSettings;
+$('lockset').onclick = () => { $('setdlg').close(); openLock(); };
 $('osauto').onchange = () => saveConf({ osAuto: $('osauto').checked }, 'osstate');
 $('tmauto').onchange = () => saveConf({ tmdbAuto: $('tmauto').checked }, 'tmstate');
 $('thumbs').onchange = () => saveConf({ thumbs: $('thumbs').checked }, 'tmstate');
@@ -625,6 +658,136 @@ for (const [form, input, state, key, name] of [['osform', 'oskey', 'osstate', 'o
     }
   };
 }
+
+// ---------- PIN 碼、上鎖、兒童模式 ----------
+let guard = { rev: 0, pin: false, unlocked: true, kids: false };
+async function loadShelf() { try { shelf = await api('shelf'); } catch { /* 伺服器結束中 */ } }
+function showGuard() {
+  $('lockb').hidden = !guard.pin;
+  $('setb').hidden = kidsNow();
+  setIcon($('lockb'), guard.unlocked ? 'unlock' : 'lock');
+  tipOn($('lockb'), !guard.unlocked ? t('輸入 PIN 碼解鎖') : guard.kids ? t('回到兒童模式') : t('立即鎖定'));
+  if (cur) $('reveal').hidden = kidsNow();
+}
+// 同一個變動會從 API 回應和伺服器通知各來一次，只處理先到的，後到的等它做完
+let applying = Promise.resolve();
+function applyGuard(g, render) {
+  if (g.rev !== guard.rev) applying = guardChanged(g, render && !pinDone); // 正在輸入 PIN 碼時，由問的人決定接下來去哪裡
+  return applying;
+}
+async function guardChanged(g, render) {
+  const was = guard; guard = g;
+  showGuard();
+  if (was.unlocked && !g.unlocked) {
+    metas.clear();
+    for (const d of document.querySelectorAll('dialog[open]')) if (d.id !== 'pindlg') d.close();
+    if ($('menu').matches(':popover-open')) $('menu').hidePopover();
+    if (cur && cur.private) {
+      savePos(); gen++;
+      if (casting()) cast.framework.CastContext.getInstance().endCurrentSession(true);
+      stopLocal(); cur = null; source = null; loading = switching = null;
+      slots.forEach((s) => { Object.assign(s, { id: '', cues: [], burn: false }); renderSlot(s); });
+      $('title').textContent = ''; $('title').dataset.tip = ''; document.title = NAME; toast('');
+      $('info').hidden = $('reveal').hidden = $('track').hidden = $('audiosec').hidden = true;
+      setIcon($('play'), 'play'); $('seek').disabled = $('play').disabled = true; $('seek').value = 0; $('time').textContent = '0:00 / 0:00';
+      startCover();
+    }
+  }
+  await loadShelf();
+  if (cur) renderInfo();
+  if ($('lockdlg').open) showLock();
+  if (render) showTab(tab);
+}
+// 一個對話框處理四種情況：解鎖、建立、變更、移除
+let pinDone = null;
+function pinBox(kind) {
+  const f = $('pinform'), all = { old: $('pinold'), pin: $('pinnew'), again: $('pinagain') };
+  const use = { unlock: ['old'], create: ['pin', 'again'], change: ['old', 'pin', 'again'], remove: ['old'] }[kind];
+  if (pinDone) pinDone(false);
+  $('pint').textContent = { unlock: t('輸入 PIN 碼'), create: t('建立 PIN 碼'), change: t('變更 PIN 碼'), remove: t('移除 PIN 碼') }[kind];
+  $('pinp').textContent = { unlock: '', create: t('4 到 12 個數字。用來解鎖資料夾，以及離開兒童模式。'), change: '', remove: t('所有上鎖的資料夾都會解除，兒童模式也會關閉。') }[kind];
+  $('piny').textContent = { unlock: t('解鎖'), create: t('建立'), change: t('變更'), remove: t('移除') }[kind];
+  for (const k in all) { all[k].value = ''; all[k].parentElement.hidden = !use.includes(k); }
+  $('pinforgot').hidden = kind === 'create';
+  say('pinstate', '');
+  if (!$('pindlg').open) $('pindlg').showModal();
+  all[use[0]].focus();
+  return new Promise((done) => {
+    const end = (ok) => { pinDone = null; if ($('pindlg').open) $('pindlg').close(); for (const k in all) all[k].value = ''; done(ok); };
+    pinDone = end;
+    $('pinn').onclick = () => end(false); $('pindlg').oncancel = () => end(false);
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (use.includes('pin') && all.pin.value !== all.again.value) return say('pinstate', t('兩次輸入的 PIN 碼不一樣'), 'bad');
+      $('piny').disabled = true;
+      try {
+        const call = { unlock: 'guardUnlock', create: 'guardCreate', change: 'guardChange', remove: 'guardRemove' }[kind];
+        const g = await api(call, kind === 'unlock' ? { pin: all.old.value } : { old: all.old.value, pin: all.pin.value });
+        await applyGuard(g, false);
+        end(true);
+      } catch (x) { say('pinstate', x.message, 'bad'); all[use[0]].select(); } finally { $('piny').disabled = false; }
+    };
+  });
+}
+const askPin = async () => guard.unlocked || pinBox('unlock');
+$('lockb').onclick = async () => {
+  if (!guard.unlocked) { if (await askPin()) showTab(tab); return; }
+  lockNow('guardLock');
+};
+// 鎖上會停掉正在播放的上鎖影片，先問過
+async function lockNow(name, data) {
+  let stop = cur && cur.private;
+  if (cur && !stop && name === 'guardKids') stop = !(await api('guardWouldHide', { file: cur.file }).catch(() => ({}))).ok;
+  if (stop && !(await askBox(t('停止播放並鎖定？'), t('正在播放的影片鎖定後就不能看了。'), t('停止並鎖定')))) return false;
+  if (stop) cur.private = true;
+  try { await applyGuard(await api(name, data), true); return true; } catch (e) { toast(e.message); return false; }
+}
+async function markFolder(name, p, on) {
+  const first = !guard.pin;
+  if (first ? !(await pinBox('create')) : !(await askPin())) return;
+  try {
+    const g = await api(name, { path: p, on });
+    if (cur) cur.private = (await api('open', { file: cur.file })).private;
+    await applyGuard(g, true);
+    if (name === 'guardFolder') toast(on ? t('已設定上鎖。現在是解鎖狀態，按左下角的鎖頭或關閉播放器後就會鎖定。') : t('已解除上鎖'));
+    else toast(on ? t('已加入。到「設定」的「上鎖與兒童模式」開啟兒童模式。') : t('已從兒童模式移除'));
+  } catch (e) { toast(e.message); }
+}
+function folderRows(id, list, name, empty) {
+  $(id).replaceChildren(...(list || []).map((p) => {
+    const row = document.createElement('div'), n = document.createElement('span'); row.className = 'res'; n.className = 'b'; n.textContent = p;
+    row.append(n, actButton('x', t('移除 {path}', { path: p }), async () => { try { await applyGuard(await api(name, { path: p, on: false }), true); } catch (e) { say('lockstate', e.message, 'bad'); } }));
+    return row;
+  }));
+  if (!(list || []).length) { const e = document.createElement('p'); e.className = 'note'; e.textContent = empty; $(id).append(e); }
+}
+function showLock() {
+  $('lockoff').hidden = guard.pin; $('lockon').hidden = !guard.pin;
+  folderRows('locklist', guard.locks, 'guardFolder', t('還沒有。在資料夾按右鍵或「更多」，選「上鎖這個資料夾」。'));
+  folderRows('kidslist', guard.dirs, 'guardKidsFolder', t('還沒有。在資料夾按右鍵或「更多」，選「兒童模式可以看」。'));
+  $('lockhide').checked = !!guard.hide;
+  $('lockidle').replaceChildren(...(guard.idles || []).map((n) => new Option(n ? t('閒置 {n} 分鐘後', { n }) : t('關閉播放器時'), n)));
+  $('lockidle').value = guard.idle;
+  $('kidsgo').textContent = guard.kids ? t('關閉兒童模式') : t('開啟兒童模式');
+  $('kidsgo').disabled = !guard.kids && !(guard.dirs || []).length;
+}
+async function openLock() {
+  if (!(await askPin())) return;
+  showTab(tab); say('lockstate', ''); showLock(); $('lockdlg').showModal();
+}
+const saveLock = async (o) => { try { await applyGuard(await api('guardConfig', o), false); } catch (e) { say('lockstate', e.message, 'bad'); } };
+$('lockhide').onchange = () => saveLock({ hide: $('lockhide').checked });
+$('lockidle').onchange = () => saveLock({ idle: +$('lockidle').value });
+$('lockmake').onclick = async () => { if (await pinBox('create')) showLock(); };
+$('lockchange').onclick = async () => { if (await pinBox('change')) say('lockstate', t('已變更 PIN 碼'), 'ok'); };
+$('lockremove').onclick = async () => { if (await pinBox('remove')) { showLock(); showTab(tab); } };
+$('lockx').onclick = () => $('lockdlg').close();
+$('kidsgo').onclick = () => (guard.kids ? api('guardKids', { on: false }).then((g) => applyGuard(g, true), (e) => say('lockstate', e.message, 'bad')) : lockNow('guardKids', { on: true }));
+// 有在操作或播放就不算閒置
+let touched = 0;
+function touch() { if (guard.pin && guard.unlocked && guard.idle && Date.now() - touched > 15000) { touched = Date.now(); api('guardTouch').catch(() => {}); } }
+for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, touch, { capture: true, passive: true });
+setInterval(() => { if (cur && (casting() || !v.paused)) touch(); }, 5000);
 
 // ---------- 下載字幕 ----------
 async function useSub(r, slot) {
@@ -993,7 +1156,8 @@ async function openPath(file) {
   gen++; // 讓首頁清單不要蓋過來
   while (!server) await new Promise((r) => setTimeout(r, 50));
   tab = 'files'; showTabState();
-  await browse(file.replace(/[\\/][^\\/]*$/, '') + (/^[a-z]:[\\/][^\\/]*$/i.test(file) ? '\\' : ''));
+  const dir = file.replace(/[\\/][^\\/]*$/, '') + (/^[a-z]:[\\/][^\\/]*$/i.test(file) ? '\\' : '');
+  if ((await browse(dir, true)) === null && !(await api('open', { file }).then(() => true, () => false))) return showTab('files'); // 不解鎖就不透露是哪部影片
   return openFile(file);
 }
 let ended = false;
@@ -1007,7 +1171,7 @@ let alive = false, trayMode = false, restarting = false;
 function status() {
   const s = $('status'), tv = casting();
   s.className = ended || !alive ? 'off' : tv ? 'tv' : 'on';
-  s.querySelector('b').textContent = restarting ? t('重新啟動中…') : ended ? t('已結束') : !alive ? t('沒有連線') : tv ? t('正在投影到電視') : t('執行中');
+  s.querySelector('b').textContent = restarting ? t('重新啟動中…') : ended ? t('已結束') : !alive ? t('沒有連線') : tv ? t('正在投影到電視') : kidsNow() ? t('兒童模式') : t('執行中');
   s.querySelector('span').textContent = ended || !alive || !trayMode ? '' : tv ? t('關閉視窗後，電視會繼續播放') : t('關閉這個視窗就會結束');
   $('restart').disabled = $('quit').disabled = ended || !alive;
   $('restart').hidden = !trayMode;
@@ -1113,6 +1277,7 @@ setInterval(async () => {
       clearTimeout(lost); lost = 0;
       status();
     }
+    if (m.guard) applyGuard(m.guard, true);
     if (m.end) onEnd(m.end);
     if (m.open) openPath(m.open);
   };
@@ -1123,7 +1288,8 @@ setInterval(async () => {
   $('hevc').checked = store.get('hevc', true);
   slots.forEach(renderSlot);
   try {
-    server = await api('state');
+    const st = await api('state');
+    server = st;
     $('lan').append(...server.lan.list.map((a) => new Option(a.address + paren(a.name), a.address)));
     const saved = store.get('lan', null);
     $('lan').value = server.lan.list.some((a) => a.address === saved) ? saved : server.lan.best || '';
@@ -1133,6 +1299,18 @@ setInterval(async () => {
   const autoCheck = () => api('updateCheck').then(showUpdate).catch(() => {});
   api('updateStatus').then(showUpdate).catch(() => {}).then(autoCheck);
   setInterval(() => { if (!ended && alive) autoCheck(); }, 3 * 3600000);
+  try {
+    // 1.7.0 以前的紀錄存在瀏覽器，搬到伺服器後就從這裡刪除
+    const old = Object.keys(localStorage).filter((k) => k.startsWith('cp.') && SHELF.test(k.slice(3)));
+    if (old.length) {
+      const o = { kv: {} };
+      for (const k of old) { const n = k.slice(3); try { const x = JSON.parse(localStorage.getItem(k)); if (n === 'recent' || n === 'favs') o[n] = x; else o.kv[n] = x; } catch { /* 壞掉的就不要了 */ } }
+      await api('shelfPut', { old: o });
+      for (const k of old) localStorage.removeItem(k);
+    }
+  } catch (e) { console.error(e); }
+  await loadShelf();
+  try { await applyGuard(await api('guard'), false); } catch { /* 伺服器結束中 */ }
   let again = null;
   try { again = sessionStorage.getItem('cp.reopen'); sessionStorage.removeItem('cp.reopen'); } catch { /* 略過 */ }
   if (again) return openPath(again);

@@ -11,7 +11,7 @@ const library = require('../library');
 const root = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const CJK = /[\u4e00-\u9fff]/;
-const FILES = ['public/app.js', 'public/audio.js', 'server.js', 'library.js', 'updater.js', 'opensubs.js', 'tmdb.js', 'net.js'];
+const FILES = ['public/app.js', 'public/audio.js', 'server.js', 'library.js', 'guard.js', 'updater.js', 'opensubs.js', 'tmdb.js', 'net.js'];
 const T = /\bt\('((?:[^'\\]|\\.)*)'/g;
 const unescape = (s) => s.replace(/\\n/g, '\n').replace(/\\'/g, "'");
 

@@ -17,6 +17,8 @@ const { t, paren, sep } = I18N;
 const { version: VERSION } = require('./package.json');
 const updater = require('./updater');
 const library = require('./library');
+const guardian = require('./guard');
+const shelving = require('./shelf');
 let PORT = +(process.env.PORT || 8123);
 // 安裝版由右下角圖示程式（installer/launcher.c）啟動：訊息寫進記錄檔，關掉視窗後自動結束
 const PACKAGED = !!process.env.SOFAREEL_TRAY;
@@ -151,7 +153,7 @@ async function startRemux(info, audio, audioOk) {
   const st = await fsp.statfs(CACHE);
   if (st.bavail * st.bsize < info.size * 1.05) throw new Error(t('暫存磁碟空間不足，需要約 {size} GB（{dir}）', { size: (info.size / 1e9).toFixed(1), dir: CACHE }));
   const file = path.join(CACHE, `${id}.mp4`);
-  const job = { file, progress: 0, done: false, error: null, proc: null, used: Date.now() };
+  const job = { file, src: info.file, progress: 0, done: false, error: null, proc: null, used: Date.now() };
   remuxes.set(id, job);
   const a = info.audio[audio];
   const args = ['-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', '-i', info.file, '-map', `0:${info.video.index}`];
@@ -447,11 +449,40 @@ const lib = library({
   },
 });
 
+// ---------- 上鎖與歷史紀錄 ----------
+const guard = guardian({
+  dir: DATA, minute: +(process.env.SOFAREEL_MINUTE || 60000),
+  onChange(status, justLocked) {
+    if (justLocked) revoke();
+    for (const p of pages) push(p, { guard: status });
+  },
+});
+const shelf = shelving({ dir: DATA, can: (f) => guard.can(f), series: (f) => lib.series(f) });
+setInterval(() => { if (tvActive()) guard.touch(); guard.tick(); }, 1000).unref();
+// 鎖上後，先前發出的影片網址也一起失效
+function revoke() {
+  for (const [id, r] of remuxes) if (guard.isPrivate(r.src)) dropRemux(id, r);
+  for (const [k, m] of media) if (m.src && guard.isPrivate(m.src)) { media.delete(k); if (m.hls) m.hls.close(); }
+}
+const ADULT = new Set(['reveal', 'setSettings', 'metaSet', 'metaClear']);
+// 所有帶有路徑的 API 都先經過這裡
+function admit(name, a) {
+  if (guard.open()) return;
+  if (ADULT.has(name)) guard.checkAdult();
+  for (const p of [a.file, a.path, a.dir]) if (typeof p === 'string' && p) guard.check(p);
+  const own = typeof a.file === 'string' && a.file ? lib.fallbackDir(a.file) : null;
+  for (const x of [a.id, a.primary && a.primary.id, a.secondary && a.secondary.id, a.burn && a.burn.id]) {
+    if (typeof x === 'string' && x.startsWith('file:') && !(own && path.dirname(path.resolve(x.slice(5))) === own)) guard.check(x.slice(5));
+  }
+}
+
 // ---------- API（只限本機） ----------
 const api = {
   async state() { await detected; return { ffmpeg: ffmpegOk, encoder, version: VERSION, port: PORT, lan: await lanInfo(), home: os.homedir() }; },
 
   async browse({ dir }) {
+    const kids = guard.kidsView();
+    if (!dir && kids) return { dir: '', parent: null, entries: kids.filter((p) => guard.can(p) && fs.existsSync(p)).map((p) => ({ name: path.basename(p) || p, path: p, dir: true })) };
     if (!dir) {
       if (!WIN) return { dir: '', parent: null, entries: await readDir('/') };
       const drives = [];
@@ -461,17 +492,17 @@ const api = {
       }
       const h = os.homedir();
       const quick = [[t('下載'), 'Downloads'], [t('影片'), 'Videos'], [t('桌面'), 'Desktop']].map(([n, p]) => ({ name: n, path: path.join(h, p), dir: true })).filter((q) => fs.existsSync(q.path));
-      return { dir: '', parent: null, entries: [...quick, ...drives] };
+      return { dir: '', parent: null, entries: flag([...quick, ...drives]) };
     }
     dir = path.resolve(dir);
     const up = path.dirname(dir);
-    return { dir, parent: up === dir ? '' : up, entries: await readDir(dir) };
+    return { dir, parent: up === dir || !guard.can(up) ? '' : up, private: guard.isPrivate(dir), ...guard.mark(dir), entries: await readDir(dir) };
   },
 
   async open({ file }) {
     const info = await probe(file);
     return {
-      file, name: path.basename(file), key: info.key, duration: info.duration, video: info.video, audio: info.audio, series: lib.series(file),
+      file, name: path.basename(file), key: info.key, duration: info.duration, video: info.video, audio: info.audio, series: lib.series(file), private: guard.isPrivate(file),
       subs: [
         ...(await listSubs(file)),
         ...info.subtitles.map((s) => ({ id: `embed:${s.index}`, label: t('內嵌：{name}（{codec}）', { name: s.label, codec: s.codec }), ass: ['ass', 'ssa'].includes(s.codec), disabled: !s.text })),
@@ -483,7 +514,7 @@ const api = {
     await detected;
     const info = await probe(file);
     const p = plan(info, { audio, hevc, force, burn: !!burn });
-    if (p.mode === 'direct') return { mode: 'direct', type: p.type, token: publish({ kind: 'file', file, type: p.type }), name: 'video' + info.ext };
+    if (p.mode === 'direct') return { mode: 'direct', type: p.type, token: publish({ kind: 'file', file, src: file, type: p.type }), name: 'video' + info.ext };
     if (p.mode === 'remux') return { mode: 'remux', why: p.why, job: await startRemux(info, audio, p.audioOk) };
     if (!info.duration) throw new Error(t('讀不到影片長度，無法轉碼'));
     const opts = { audio };
@@ -495,16 +526,17 @@ const api = {
       opts.burnFile = true;
       opts.burnOffset = burn.offset || 0;
     }
-    return { mode: 'hls', why: p.why, type: 'application/x-mpegurl', token: publish({ kind: 'hls', hls: s }), name: 'index.m3u8' };
+    return { mode: 'hls', why: p.why, type: 'application/x-mpegurl', token: publish({ kind: 'hls', hls: s, src: file }), name: 'index.m3u8' };
   },
 
   async job({ id }) {
     const r = remuxes.get(id);
     if (!r) throw new Error(t('轉換工作已取消'));
+    guard.check(r.src);
     if (r.error) throw new Error(r.error);
     if (!r.done) return { progress: r.progress };
     r.used = Date.now();
-    if (!r.token || !media.has(r.token)) r.token = publish({ kind: 'file', file: r.file, type: 'video/mp4' });
+    if (!r.token || !media.has(r.token)) r.token = publish({ kind: 'file', file: r.file, src: r.src, type: 'video/mp4' });
     return { progress: 1, done: true, mode: 'remux', type: 'video/mp4', token: r.token, name: 'video.mp4' };
   },
   async cancel({ id }) {
@@ -520,7 +552,7 @@ const api = {
   async vtt({ file, primary, secondary }) {
     const get = async (x) => (x ? (await loadSub(file, x.id, x.enc)).cues : []);
     const m = subs.merge(await get(primary), primary && primary.offset, await get(secondary), secondary && secondary.offset);
-    return { token: publish({ kind: 'vtt', body: subs.toVtt(m) }), name: 'sub.vtt' };
+    return { token: publish({ kind: 'vtt', body: subs.toVtt(m), src: file }), name: 'sub.vtt' };
   },
   async upload({ name, data }) {
     if (!SUB_EXT.has(path.extname(name).toLowerCase())) throw new Error(t('只支援 SRT、ASS、SSA、VTT 字幕'));
@@ -543,14 +575,14 @@ const api = {
   async subsSearch({ file, query, lang }) { return lib.subsSearch(file, query, lang); },
   async subsDownload({ file, fileId, lang }) { return lib.subsDownload(file, fileId, lang); },
   async subsAuto({ file }) { return lib.subsAuto(file); },
-  async metaKnown({ files }) { return { items: lib.known(files) }; },
+  async metaKnown({ files }) { return { items: lib.known(files.map((f) => (guard.can(f) ? f : ''))) }; },
   async metaFetch({ file }) { return lib.metaFetch(file); },
   async metaGuess({ file }) { return lib.parse(file); },
   async metaSearch({ query, type }) { return { list: await lib.metaSearch(query, type) }; },
   async metaSet({ file, type, id }) { return lib.metaSet(file, type, id); },
   async metaClear({ file }) { return lib.metaClear(file); },
   // 投影時給電視顯示的封面
-  async castCover({ file }) { const f = lib.coverOf(file); return f && fs.existsSync(f) ? { token: publish({ kind: 'img', file: f, type: 'image/jpeg' }), name: 'cover.jpg' } : {}; },
+  async castCover({ file }) { const f = lib.coverOf(file); return f && fs.existsSync(f) ? { token: publish({ kind: 'img', file: f, src: file, type: 'image/jpeg' }), name: 'cover.jpg' } : {}; },
   // 在檔案總管顯示：影片會被選取，資料夾會直接打開。只顯示，不執行檔案
   async reveal({ path: p }) {
     if (typeof p !== 'string' || !path.isAbsolute(p) || /[\r\n]/.test(p)) throw new Error(t('路徑不正確'));
@@ -559,11 +591,26 @@ const api = {
     tray((st.isDirectory() ? 'EXPLORE ' : 'REVEAL ') + path.normalize(p));
     return { opened: true };
   },
+  async guard() { return guard.status(); },
+  async guardTouch() { guard.touch(); return {}; },
+  async guardCreate({ pin }) { return guard.create(pin); },
+  async guardChange({ old, pin }) { return guard.change(old, pin); },
+  async guardRemove({ old }) { return guard.remove(old); },
+  async guardUnlock({ pin }) { return guard.unlock(pin); },
+  async guardLock() { return guard.lock(); },
+  async guardFolder({ path: p, on }) { return guard.setLock(p, !!on); },
+  async guardKidsFolder({ path: p, on }) { return guard.setDir(p, !!on); },
+  async guardKids({ on }) { return guard.setKids(!!on); },
+  async guardConfig(o) { return guard.config(o); },
+  // 開啟兒童模式前先問：目前這部影片之後還看得到嗎
+  async guardWouldHide({ file }) { return { ok: guard.inKids(file) }; },
+  async shelf() { return shelf.view(); },
+  async shelfPut(o) { shelf.put(o); return {}; },
   async bye() { saidBye = true; return {}; },
   async cast({ on }) { castOn = !!on; if (on) lastTv = Date.now(); checkTv(); return {}; },
   async diag() {
     const lan = await lanInfo();
-    const log = await fsp.readFile(LOG, 'utf8').catch(() => '');
+    const log = guard.open() ? await fsp.readFile(LOG, 'utf8').catch(() => '') : ''; // 記錄裡可能有上鎖的檔名
     return { text: [
       `SofaReel 沙發放映室 ${VERSION}`, `${t('系統：')}${os.type()} ${os.release()} ${os.arch()}, Node ${process.version}, ${I18N.lang}`,
       `FFmpeg: ${ffmpegOk ? 'OK' : t('找不到')}, ${encoder}`,
@@ -575,15 +622,20 @@ const api = {
   async reach({ token }) { const m = media.get(token); return { hits: m ? m.lanHits : 0, ok: m ? m.lanOk : 0 }; },
 };
 
+// 標示上鎖的資料夾；設定為隱藏時直接拿掉
+function flag(list, real) {
+  return list.filter((e) => guard.can(e.path, real) || !guard.hides()).map((e) => (guard.can(e.path, real) ? { ...e, ...guard.mark(e.path) } : { ...e, locked: true }));
+}
 async function readDir(dir) {
-  const out = [];
+  const out = [], base = guardian.realPath(dir);
   for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
     if (e.name.startsWith('.') || e.name.startsWith('$') || e.name === 'System Volume Information') continue;
     const p = path.join(dir, e.name);
     let isDir = e.isDirectory(), isFile = e.isFile();
+    const real = e.isSymbolicLink() ? guardian.realPath(p) : path.join(base, e.name);
     if (e.isSymbolicLink()) { const s = await fsp.stat(p).catch(() => null); isDir = !!s && s.isDirectory(); isFile = !!s && s.isFile(); }
-    if (isDir) out.push({ name: e.name, path: p, dir: true });
-    else if (isFile && VIDEO_EXT.has(path.extname(e.name).toLowerCase())) out.push({ name: e.name, path: p, size: (await fsp.stat(p).catch(() => ({}))).size });
+    if (isDir) out.push(...flag([{ name: e.name, path: p, dir: true }], real));
+    else if (isFile && guard.can(p, real) && VIDEO_EXT.has(path.extname(e.name).toLowerCase())) out.push({ name: e.name, path: p, size: (await fsp.stat(p).catch(() => ({}))).size });
   }
   const c = new Intl.Collator(I18N.lang === 'zh-TW' ? 'zh-Hant' : I18N.lang, { numeric: true });
   return out.sort((a, b) => !!b.dir - !!a.dir || c.compare(a.name, b.name));
@@ -675,8 +727,8 @@ const server = http.createServer(async (req, res) => {
       const name = url.pathname.slice(5);
       if (req.method !== 'POST' || !Object.hasOwn(api, name) || !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 404, 'not found');
       useLang(req.headers['x-lang']);
-      try { return send(res, 200, JSON.stringify(await api[name](await body(req))), 'application/json; charset=utf-8'); }
-      catch (e) { return send(res, 400, JSON.stringify({ error: friendly(e) }), 'application/json; charset=utf-8'); }
+      try { const a = await body(req); admit(name, a); return send(res, 200, JSON.stringify(await api[name](a)), 'application/json; charset=utf-8'); }
+      catch (e) { return send(res, 400, JSON.stringify({ error: friendly(e), locked: e.locked }), 'application/json; charset=utf-8'); }
     }
     if (url.pathname === '/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
@@ -732,7 +784,7 @@ function shutdown(restart) {
   closing = true;
   for (const p of pages) push(p, { end: restart === true ? 'restart' : 'quit' });
   for (const p of children) p.kill('SIGKILL');
-  lib.flush();
+  lib.flush(); shelf.flush();
   setTimeout(() => { try { fs.rmSync(CACHE, { recursive: true, force: true }); } catch { /* 下次啟動再清 */ } process.exit(0); }, 200);
 }
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => shutdown());

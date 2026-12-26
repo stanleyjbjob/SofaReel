@@ -107,6 +107,7 @@ dialog.wide{width:min(760px,94vw)}
 .res .b small{color:var(--dim)}
 .tag{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 6px;margin-right:6px;color:var(--ink)}
 .tag.hit{color:var(--beam);border-color:var(--beam)}
+.field[hidden]{display:none!important}
 .field{display:grid;gap:5px;margin-top:10px}
 .field>span,.check{color:var(--dim);font-size:13px}
 .step{display:grid;grid-template-columns:auto 1fr auto;gap:6px;align-items:center;text-align:center;font-variant-numeric:tabular-nums}
@@ -138,6 +139,11 @@ dialog a{color:var(--beam)}
 #files footer #quit{white-space:nowrap;padding:6px 4px}
 #files footer{display:flex;flex-wrap:wrap;gap:8px;padding:10px;border-top:1px solid var(--line)}
 #files footer #quit{flex:1}
+#files footer .icon{width:36px}
+.pin{-webkit-text-security:disc;letter-spacing:.2em;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 10px;width:100%}
+#lockdlg .field{max-width:280px}
+#lockdlg .res{padding:2px 0 2px 10px;background:var(--bg);margin-top:6px}#lockdlg .res .b{overflow-wrap:anywhere;font-size:14px}
+#pindlg{width:min(380px,92vw)}
 #tabs{display:flex;padding:8px 8px 0;gap:4px;border-bottom:1px solid var(--line)}
 #tabs button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;background:none;border:0;border-bottom:3px solid transparent;border-radius:7px 7px 0 0;color:var(--dim);font-weight:600;padding:9px 4px}
 #tabs button:hover{color:var(--ink)}
@@ -171,7 +177,7 @@ body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;borde
 </style>
 </head>
 <body>
-<svg hidden style="display:none"><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.500v15l12-7.500z" fill="currentColor"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.500"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M4 4v5h5"/><path d="M4.500 9A8.300 8.300 0 1 1 3.800 14"/><text x="12.300" y="16.200" font-size="7.500" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="Segoe UI,Arial,sans-serif">10</text></symbol><symbol id="i-fwd" viewBox="0 0 24 24"><path d="M20 4v5h-5"/><path d="M19.500 9A8.300 8.300 0 1 0 20.200 14"/><text x="12.300" y="16.200" font-size="7.500" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="Segoe UI,Arial,sans-serif">10</text></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5.500v-6h-5v6H4z"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V5M5.500 11.500L12 5l6.500 6.500"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol><symbol id="i-reveal" viewBox="0 0 24 24"><path d="M20 12v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4l2 2.500"/><path d="M15 4h6v6M21 4l-7.500 7.500"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.500l2.600 5.400 5.900.800-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900L3.500 9.700l5.900-.800z"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.500l3.500 2"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M12 5.500v.01M12 12v.01M12 18.500v.01" stroke-width="3.200"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L20.500 20.500"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.500l5 5 5-5M4.500 20h15"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13 3v6h6M12 12v6M9 15h6"/></symbol><symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></symbol><symbol id="i-cast" viewBox="0 0 24 24"><path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/><path d="M3 12a8 8 0 0 1 8 8M3 16a4 4 0 0 1 4 4"/><circle cx="3.500" cy="19.500" r=".9" fill="currentColor"/></symbol><symbol id="i-casting" viewBox="0 0 24 24"><path d="M6 7h12v10h-3.500A11.500 11.500 0 0 0 6 9z" fill="currentColor" stroke="none"/><path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/><path d="M3 12a8 8 0 0 1 8 8M3 16a4 4 0 0 1 4 4"/><circle cx="3.500" cy="19.500" r=".9" fill="currentColor"/></symbol><symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.500v8M7 6.500a7.800 7.800 0 1 0 10 0"/></symbol><symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 4v5h-5"/><path d="M19.500 9A8.300 8.300 0 1 0 20.200 13"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h7M17 7h3M4 17h3M13 17h7"/><circle cx="14" cy="7" r="2.700"/><circle cx="10" cy="17" r="2.700"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.600 2.600 0 1 1 3.600 2.400c-.8.400-1.100.900-1.100 1.800M12 17v.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol><symbol id="i-blank" viewBox="0 0 24 24"></symbol><symbol id="i-track" viewBox="0 0 24 24"><path d="M4 5.500h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-8l-4.500 4v-4H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z"/><path d="M8 9v3M12 8v5M16 9v3"/></symbol><symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 12h18"/></symbol></svg>
+<svg hidden style="display:none"><symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.500v15l12-7.500z" fill="currentColor"/></symbol><symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.500"/></symbol><symbol id="i-back" viewBox="0 0 24 24"><path d="M4 4v5h5"/><path d="M4.500 9A8.300 8.300 0 1 1 3.800 14"/><text x="12.300" y="16.200" font-size="7.500" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="Segoe UI,Arial,sans-serif">10</text></symbol><symbol id="i-fwd" viewBox="0 0 24 24"><path d="M20 4v5h-5"/><path d="M19.500 9A8.300 8.300 0 1 0 20.200 14"/><text x="12.300" y="16.200" font-size="7.500" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="Segoe UI,Arial,sans-serif">10</text></symbol><symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5.500v-6h-5v6H4z"/></symbol><symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V5M5.500 11.500L12 5l6.500 6.500"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol><symbol id="i-reveal" viewBox="0 0 24 24"><path d="M20 12v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4l2 2.500"/><path d="M15 4h6v6M21 4l-7.500 7.500"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.500l2.600 5.400 5.900.800-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900L3.500 9.700l5.900-.800z"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7v5.500l3.500 2"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.500 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol><symbol id="i-more" viewBox="0 0 24 24"><path d="M12 5.500v.01M12 12v.01M12 18.500v.01" stroke-width="3.200"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L20.500 20.500"/></symbol><symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.500l5 5 5-5M4.500 20h15"/></symbol><symbol id="i-file" viewBox="0 0 24 24"><path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13 3v6h6M12 12v6M9 15h6"/></symbol><symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></symbol><symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/></symbol><symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol><symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></symbol><symbol id="i-cast" viewBox="0 0 24 24"><path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/><path d="M3 12a8 8 0 0 1 8 8M3 16a4 4 0 0 1 4 4"/><circle cx="3.500" cy="19.500" r=".9" fill="currentColor"/></symbol><symbol id="i-casting" viewBox="0 0 24 24"><path d="M6 7h12v10h-3.500A11.500 11.500 0 0 0 6 9z" fill="currentColor" stroke="none"/><path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/><path d="M3 12a8 8 0 0 1 8 8M3 16a4 4 0 0 1 4 4"/><circle cx="3.500" cy="19.500" r=".9" fill="currentColor"/></symbol><symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.500v8M7 6.500a7.800 7.800 0 1 0 10 0"/></symbol><symbol id="i-restart" viewBox="0 0 24 24"><path d="M20 4v5h-5"/><path d="M19.500 9A8.300 8.300 0 1 0 20.200 13"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h7M17 7h3M4 17h3M13 17h7"/><circle cx="14" cy="7" r="2.700"/><circle cx="10" cy="17" r="2.700"/></symbol><symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.600 2.600 0 1 1 3.600 2.400c-.8.400-1.100.900-1.100 1.800M12 17v.01"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol><symbol id="i-blank" viewBox="0 0 24 24"></symbol><symbol id="i-track" viewBox="0 0 24 24"><path d="M4 5.500h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-8l-4.500 4v-4H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1z"/><path d="M8 9v3M12 8v5M16 9v3"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol><symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.800-1.200"/></symbol><symbol id="i-kids" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M8.500 14a4 4 0 0 0 7 0M9 9.500v.01M15 9.500v.01"/></symbol><symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 12h18"/></symbol></svg>
 <aside id="files" aria-label="選擇影片">
   <div id="tabs" role="tablist" aria-label="左側清單">
     <button id="tabf" role="tab" aria-controls="list" aria-selected="true" data-tip="資料夾"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span>資料夾</span></button>
@@ -184,7 +190,7 @@ body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;borde
   <div id="upbar" hidden><b></b><button id="upview">查看更新</button></div>
   <footer>
     <p id="status" role="status"><i></i><b>啟動中…</b><span></span></p>
-    <button id="helpb" class="icon" data-tip="使用說明" aria-label="使用說明"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></button><button id="setb" class="icon" data-tip="設定" aria-label="設定"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg></button><button id="restart" class="icon" data-tip="重新啟動播放器" aria-label="重新啟動播放器"><svg class="i" aria-hidden="true"><use href="#i-restart"/></svg></button><button id="quit"><svg class="i" aria-hidden="true"><use href="#i-power"/></svg>結束程式</button>
+    <button id="helpb" class="icon" data-tip="使用說明" aria-label="使用說明"><svg class="i" aria-hidden="true"><use href="#i-help"/></svg></button><button id="setb" class="icon" data-tip="設定" aria-label="設定"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg></button><button id="restart" class="icon" data-tip="重新啟動播放器" aria-label="重新啟動播放器"><svg class="i" aria-hidden="true"><use href="#i-restart"/></svg></button><button id="lockb" class="icon" hidden><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></button><button id="quit"><svg class="i" aria-hidden="true"><use href="#i-power"/></svg>結束程式</button>
   </footer>
 </aside>
 <main>
@@ -251,6 +257,7 @@ body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;borde
     <dt>字幕太快或太慢</dt><dd data-h>用時間微調的 − 和 +，或按 <kbd>G</kbd> 提前、<kbd>H</kbd> 延後 0.1 秒。</dd>
     <dt>怎麼開啟、關閉、重新啟動</dt><dd>開啟：點桌面的「沙發放映室」。關閉：關掉這個視窗，或按左下角「結束程式」；旁邊的循環箭頭是重新啟動。執行時 Windows 右下角會有圖示（可能收在 ^ 裡），在上面按右鍵也能開啟、重新啟動或結束。</dd>
     <dt>投影時可以關掉這個視窗嗎</dt><dd>可以，電視會繼續播，但電腦不能關機。要再控制時，點右下角圖示或桌面圖示。</dd>
+    <dt>不想讓別人看到某些影片</dt><dd>在資料夾按右鍵，選「上鎖這個資料夾」。給小孩用時，可以到「設定」的「上鎖與兒童模式」，改成只看得到你指定的資料夾。</dd>
     <dt>快速鍵</dt><dd data-h><kbd>空白鍵</kbd> 播放或暫停　<kbd>←</kbd> <kbd>→</kbd> 跳 10 秒　<kbd>F</kbd> 全螢幕　<kbd>M</kbd> 靜音　<kbd>A</kbd> 換下一個聲音語言</dd>
   </dl>
   <dl><dt id="ver"></dt><dd><button id="upcheck"><svg class="i" aria-hidden="true"><use href="#i-restart"/></svg>檢查更新</button> <span id="upmsg" role="status"></span>
@@ -268,6 +275,7 @@ body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;borde
 <dialog id="setdlg" aria-labelledby="sett">
   <h2 id="sett">設定</h2>
   <label class="field"><span>介面語言（Language）</span><select id="uilang"></select></label>
+  <div class="btns" style="margin-top:14px"><button id="lockset"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>上鎖與兒童模式</button></div>
   <h3>下載字幕</h3>
   <p class="note" data-h>字幕來自 OpenSubtitles.com。請先註冊免費帳號並<a href="https://www.opensubtitles.com/en/consumers" target="_blank" rel="noopener">建立 API key</a>。搜尋時會傳送片名和檔案雜湊，不會傳送影片。</p>
   <form class="key" id="osform"><input id="oskey" type="password" autocomplete="off" spellcheck="false" aria-label="OpenSubtitles API key"><button>儲存並測試</button></form>
@@ -286,6 +294,36 @@ body.drop::after{content:'放開以載入字幕';position:fixed;inset:12px;borde
   <label class="check"><input type="checkbox" id="thumbs"><span>沒有封面時，從影片擷取一格當縮圖</span></label>
   <p class="note credit">This product uses the TMDB API but is not endorsed or certified by TMDB. <a href="https://www.themoviedb.org" target="_blank" rel="noopener">themoviedb.org</a></p>
   <div class="row"><span style="flex:1"></span><button id="setx">關閉</button></div>
+</dialog>
+<dialog id="lockdlg" aria-labelledby="lockt">
+  <h2 id="lockt">上鎖與兒童模式</h2>
+  <p class="note">防止家人或訪客隨手點開，不是加密。用檔案總管或其他播放器仍然可以開啟影片。真的需要保護時，請改用 Windows 的個別使用者帳號或加密磁碟。</p>
+  <div id="lockoff" class="row"><button id="lockmake"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg>建立 PIN 碼</button></div>
+  <div id="lockon">
+    <h3>上鎖的資料夾</h3>
+    <div id="locklist"></div>
+    <label class="check"><input type="checkbox" id="lockhide"><span>鎖定時完全隱藏這些資料夾，不顯示鎖頭</span></label>
+    <label class="field"><span>自動鎖定</span><select id="lockidle"></select></label>
+    <h3>兒童模式</h3>
+    <p class="note">開啟後只看得到下面的資料夾，重新啟動也一樣。要暫時離開，按左下角的鎖頭輸入 PIN 碼。</p>
+    <div id="kidslist"></div>
+    <div class="row"><button id="kidsgo"></button></div>
+    <h3>PIN 碼</h3>
+    <div class="row" style="margin-top:10px"><button id="lockchange">變更 PIN 碼</button><button id="lockremove">移除 PIN 碼</button></div>
+  </div>
+  <p class="state" id="lockstate" role="status"></p>
+  <div class="row" style="margin-top:8px"><span style="flex:1"></span><button id="lockx">關閉</button></div>
+</dialog>
+<dialog id="pindlg" aria-labelledby="pint">
+  <h2 id="pint"></h2><p id="pinp" class="note"></p>
+  <form id="pinform">
+    <label class="field"><span>目前的 PIN 碼</span><input id="pinold" class="pin" inputmode="numeric" maxlength="12" autocomplete="off"></label>
+    <label class="field"><span>新的 PIN 碼</span><input id="pinnew" class="pin" inputmode="numeric" maxlength="12" autocomplete="off"></label>
+    <label class="field"><span>再輸入一次</span><input id="pinagain" class="pin" inputmode="numeric" maxlength="12" autocomplete="off"></label>
+    <p class="state" id="pinstate" role="status"></p>
+    <details id="pinforgot" class="sub"><summary>忘記 PIN 碼</summary><p class="note">結束播放器，刪除 %LOCALAPPDATA%\SofaReel\lock.json 後重新開啟。上鎖和兒童模式的設定會一併清除，其他設定不受影響。</p></details>
+    <div class="row"><button id="piny"></button><button id="pinn" type="button">取消</button></div>
+  </form>
 </dialog>
 <dialog id="subdlg" class="wide" aria-labelledby="subt">
   <h2 id="subt">搜尋字幕</h2>

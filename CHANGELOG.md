@@ -1,5 +1,19 @@
 # 更新紀錄
 
+## 1.8.0
+
+- 資料夾上鎖：在資料夾按右鍵選「上鎖這個資料夾」，之後要輸入 PIN 碼才能瀏覽和播放；歷史紀錄、收藏、封面也會一起隱藏
+- 兒童模式：只看得到你指定的資料夾，重新啟動也一樣，離開要輸入 PIN 碼
+- 可以手動立即鎖定，或閒置一段時間後自動鎖定；連續輸入錯誤要等待越來越久
+- 歷史紀錄與收藏改存在程式的資料夾，換瀏覽器或清除瀏覽資料都不會消失，舊紀錄會自動搬過去
+
+### English
+
+- Locked folders: right-click a folder and choose “Lock this folder”. Browsing and playing then need a PIN, and its history, favorites and posters are hidden too
+- Kids mode: only the folders you choose are visible, even after a restart. Leaving needs the PIN
+- Lock at any time, or automatically after a period without activity. Repeated wrong PINs mean longer waits
+- History and favorites are now kept with the app instead of the browser, so they survive switching browsers or clearing browsing data. Existing entries are moved automatically
+
 ## 1.7.0
 
 - 支援英文介面：預設依系統語言，也可以在「設定」最上方切換
