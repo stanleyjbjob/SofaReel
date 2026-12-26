@@ -51,7 +51,7 @@ function showTip(el) {
   const t = $('tip');
   tipFor = el; t.textContent = el.dataset.tip;
   if (t.matches(':popover-open')) t.hidePopover();
-  t.showPopover(); // 放在最上層，對話框和全螢幕時也看得到
+  try { t.showPopover(); } catch { return; } // 放在最上層，對話框和全螢幕時也看得到；選單正在開啟時就不顯示
   const r = el.getBoundingClientRect(), w = t.offsetWidth, h = t.offsetHeight;
   if (el.matches('.main')) { // 清單的列：放在右側，不要蓋住隔壁的影片
     t.style.left = Math.min(innerWidth - w - 6, r.right + 42) + 'px'; t.style.top = r.top + r.height / 2 - h / 2 + 'px';
